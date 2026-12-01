@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f4ed">
+  <title>{% block title %}{{ brand }} · Eat local, feel good{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&family=Playfair+Display:ital,wght@0,500;0,600;1,500;1,600&display=swap" rel="stylesheet">
+  <style>
+    *,*::before,*::after{box-sizing:border-box}
+    .site-header{min-height:76px;padding:12px clamp(18px,5vw,76px);display:flex;align-items:center;justify-content:space-between;gap:22px;border-bottom:1px solid #e4e4dc;background:#f8f8f3}
+    .site-brand{display:flex;align-items:center;gap:10px;font:800 17px Manrope,sans-serif;letter-spacing:-.05em;white-space:nowrap;color:#202820;text-decoration:none}
+    .site-brand>span:last-child{display:grid}.site-brand small{margin-top:3px;font:700 8px 'DM Sans',sans-serif;letter-spacing:.16em;color:#878e83}
+    .brand-glyph{width:36px;height:36px;display:grid;place-items:center;background:#bd593b;color:white;border-radius:12px 12px 12px 3px;font:italic 700 23px Georgia}
+    .site-nav,.site-actions{display:flex;align-items:center;gap:20px}.site-nav a,.account-link,.signout-link{font:700 11px 'DM Sans',sans-serif;color:#667064;text-decoration:none}
+    .site-nav a:hover,.account-link:hover{color:#bd593b}.site-actions form{margin:0}.signout-link{border:0;background:transparent;cursor:pointer;padding:8px}
+    .bag-link,.button{display:inline-flex;align-items:center;justify-content:center;gap:10px;padding:12px 16px;border:0;border-radius:7px;background:#26372d;color:#fff;text-decoration:none;font:700 11px 'DM Sans',sans-serif;cursor:pointer}
+    .bag-count{min-width:18px;height:18px;display:inline-grid;place-items:center;border-radius:99px;background:#ffffff25;font-size:10px}
+    .workspace-nav{display:flex;gap:22px;padding:11px clamp(18px,5vw,76px);border-bottom:1px solid #e4e4dc;background:#f8f8f3;overflow:auto}
+    .workspace-nav a{font:500 10px 'DM Sans',sans-serif;color:#788176;text-decoration:none;white-space:nowrap}.workspace-nav a:hover{color:#bd593b}
+    .flash-stack{max-width:1200px;margin:12px auto;padding:0 24px}.flash-message{padding:12px 15px;background:#edf4e9;border-radius:7px;color:#456247;font:500 11px 'DM Sans',sans-serif}.flash-message.error{background:#fff0eb;color:#9b4931}
+    .site-footer{margin-top:70px;padding:36px clamp(20px,5vw,76px) 20px;background:#202820;color:white}.footer-main,.footer-bottom{display:flex;justify-content:space-between;gap:24px}.footer-main{padding-bottom:25px;align-items:flex-start}.footer-brand{color:#fff}.footer-brand small{color:#9ca79b}.footer-note>span{font-size:8px;letter-spacing:.15em;color:#e09a7e}.footer-note p{font:16px/1.5 'Playfair Display',serif;color:#e3e7df}.footer-links{display:grid;grid-template-columns:1fr 1fr;gap:12px 22px;color:#bbc3b9;font-size:10px}.footer-bottom{border-top:1px solid #ffffff25;padding-top:14px;color:#899388;font-size:8px;letter-spacing:.06em}
+    @media(max-width:760px){.site-header{padding:14px 18px;flex-wrap:wrap}.site-nav,.site-actions{gap:12px;flex-wrap:wrap}.site-nav a{font-size:10px}.workspace-nav{white-space:nowrap}.footer-main,.footer-bottom{flex-direction:column}.footer-links{grid-template-columns:repeat(2,minmax(100px,1fr))}}
+  </style>
+  {% block screen_css %}{% endblock %}
+</head>
+<body>
+  <header class="site-header">
+    <a class="site-brand" href="{{ url_for('main.home') }}" aria-label="{{ brand }} home"><span class="brand-glyph">n</span><span>{{ brand }}<small>HYDERABAD, INDIA</small></span></a>
+    <nav class="site-nav" aria-label="Main navigation">
+      <a href="{{ url_for('main.browse') }}">Explore food</a>
+      <a href="{{ url_for('main.how_it_works') }}">Our promise</a>
+      <a href="{{ url_for('main.plans') }}">Plans</a>
+    </nav>
+    <div class="site-actions">
+      {% if current_user.is_authenticated %}
+        {% if current_user.role=='customer' %}
+          <a class="account-link" href="{{ url_for('customer.orders') }}">Orders</a>
+          <a class="bag-link" href="{{ url_for('customer.cart') }}">Bag <span class="bag-count" data-cart-count>{{ session.get('cart', {}).values()|sum }}</span><span>↗</span></a>
+        {% elif current_user.role=='restaurant' %}
+          <a class="account-link" href="{{ url_for('restaurant.restaurant_dashboard') }}">Your kitchen</a>
+        {% elif current_user.role=='delivery' %}
+          <a class="account-link" href="{{ url_for('delivery.delivery_dashboard') }}">Delivery desk</a>
+        {% elif current_user.role=='admin' %}
+          <a class="account-link" href="{{ url_for('admin.admin_dashboard') }}">Operations</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="signout-link">Sign out</button></form>
+      {% else %}
+        <a class="account-link" href="{{ url_for('auth.login') }}">Sign in</a>
+        <a class="bag-link" href="{{ url_for('auth.register') }}">Join the table <span>↗</span></a>
+      {% endif %}
+    </div>
+  </header>
+  {% if current_user.is_authenticated and current_user.role != 'admin' %}
+  <div class="workspace-nav">
+    {% if current_user.role=='customer' %}
+      <a href="{{ url_for('customer.favorites') }}">Saved kitchens</a><a href="{{ url_for('customer.addresses') }}">Addresses</a><a href="{{ url_for('customer.membership') }}">Membership</a><a href="{{ url_for('customer.customer_notifications') }}">Updates</a>
+    {% elif current_user.role=='restaurant' %}
+      <a href="{{ url_for('restaurant.restaurant_dashboard') }}">Overview</a><a href="{{ url_for('restaurant.menu_manage') }}">Menu</a><a href="{{ url_for('restaurant.subscription_dashboard') }}">Subscription</a><a href="{{ url_for('customer.customer_notifications') }}">Updates</a>
+    {% elif current_user.role=='delivery' %}
+      <a href="{{ url_for('delivery.delivery_dashboard') }}">Available deliveries</a><a href="{{ url_for('customer.customer_notifications') }}">Updates</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% with messages=get_flashed_messages(with_categories=true) %}{% if messages %}<div class="flash-stack" role="status">{% for category,message in messages %}<div class="flash-message {{ category }}">{{ message }}</div>{% endfor %}</div>{% endif %}{% endwith %}
+  <main>{% block content %}{% endblock %}</main>
+  <footer class="site-footer">
+    <div class="footer-main"><a class="site-brand footer-brand" href="{{ url_for('main.home') }}"><span class="brand-glyph">n</span><span>{{ brand }}<small>HYDERABAD, INDIA</small></span></a><div class="footer-note"><span>GOOD FOOD, CLOSE TO HOME.</span><p>Built around the kitchens and people<br>that make Hyderabad feel like home.</p></div><div class="footer-links"><a href="{{ url_for('main.about') }}">About</a><a href="{{ url_for('main.contact') }}">Contact</a><a href="{{ url_for('main.policy',name='privacy') }}">Privacy</a><a href="{{ url_for('main.policy',name='terms') }}">Terms</a><a href="{{ url_for('main.policy',name='refunds') }}">Refunds</a></div></div>
+    <div class="footer-bottom"><span>© 2026 {{ brand }} · Made for Hyderabad</span><span>GOOD FOOD. FAIR DEAL.</span></div>
+  </footer>
+</body>
+</html>

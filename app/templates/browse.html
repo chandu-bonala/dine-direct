@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block screen_css %}
+<style>
+.section{max-width:1240px;margin:auto;padding:72px 28px}.browse-section h1{font:700 clamp(42px,6vw,72px)/1 Manrope;letter-spacing:-.07em}.browse-section h1 em{color:#d85c3d;font-family:Georgia;font-weight:400}.searchbox{display:flex;max-width:520px;margin:24px 0 40px;padding:6px;background:#fff;border:1px solid #e7e9e3;border-radius:12px}.searchbox input{flex:1;min-width:0;border:0;padding:12px;outline:0}.searchbox .button{background:#d85c3d}.restaurant-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.restaurant-card{background:white;border:1px solid #e7e9e3;border-radius:15px;overflow:hidden}.food-photo{height:190px;background:#ddd;position:relative;overflow:hidden}.food-photo img{width:100%;height:100%;object-fit:cover}.photo-label,.open-label{position:absolute;top:12px;background:white;padding:8px;border-radius:8px;font-size:10px}.photo-label{left:12px}.open-label{right:12px}.restaurant-card-body{padding:18px}.restaurant-card h3{margin:0;font:700 17px Manrope}.restaurant-card p{color:#758078;font-size:12px;line-height:1.5}.empty-card{padding:32px;background:#fff;border-radius:14px}@media(max-width:800px){.restaurant-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.restaurant-grid{grid-template-columns:1fr}.section{padding:44px 18px}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="section browse-section">
+  <div class="eyebrow">{{ 'Your saved kitchens' if favorites_view else 'The good stuff, close by' }}</div>
+  <h1>{{ 'Your favourites.' if favorites_view else 'Find your favourite.' }}</h1>
+  <form class="searchbox compact"><span>⌕</span><input name="q" value="{{ q }}" placeholder="Restaurant, cuisine or dish"><button class="button">Search <b>↗</b></button></form>
+  <div class="restaurant-grid">
+    {% for place in restaurants %}
+    <a class="restaurant-card" href="{{ url_for('main.restaurant_detail',slug=place.slug) }}">
+      <div class="food-photo">{% if place.image_url %}<img src="{{ place.image_url }}" alt="{{ place.name }}" loading="lazy">{% endif %}<span class="photo-label">{{ place.cuisine }}</span>{% if place.is_open %}<span class="open-label"><i></i> Open</span>{% endif %}</div>
+      <div class="restaurant-card-body"><h3>{{ place.name }}</h3><p>{{ place.area }} · {{ place.cuisine }}</p><p>{{ place.description }}</p></div>
+    </a>
+    {% else %}<div class="empty-card"><div class="empty-icon">⌕</div><h3>No kitchens found yet</h3><p>Try another search or check back soon as we grow across Hyderabad.</p></div>{% endfor %}
+  </div>
+</section>
+{% endblock %}

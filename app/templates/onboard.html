@@ -1,0 +1,35 @@
+{% extends 'base.html' %}
+{% block screen_css %}
+<style>
+.onboard-page,.onboard-page *{box-sizing:border-box}.onboard-page{max-width:1160px;margin:auto;padding:46px 28px 72px;display:grid;grid-template-columns:minmax(250px,.72fr) minmax(0,1.28fr);gap:50px;align-items:start}.onboard-intro{position:sticky;top:30px;padding:26px 0}.onboard-page .eyebrow{color:#b4583e;font:700 10px 'DM Sans',sans-serif;letter-spacing:.15em;text-transform:uppercase}.onboard-page h1{margin:15px 0;font:700 clamp(40px,5vw,62px)/1.02 Manrope,sans-serif;letter-spacing:-.06em}.onboard-page h1 em{color:#c9583c;font-family:'Playfair Display',serif;font-weight:500}.onboard-intro>p{max-width:370px;color:#758078;font:13px/1.8 'DM Sans',sans-serif}.onboard-note{margin-top:28px;padding:16px;border:1px solid #e8e7de;border-radius:13px;background:#f5f3eb;color:#6d786c;font:11px/1.65 'DM Sans',sans-serif}.stack-form{min-width:0;margin:0;padding:27px;background:#fff;border:1px solid #e7e9e3;border-radius:19px;box-shadow:0 12px 34px #25382d0a}.stack-form:before{content:'RESTAURANT DETAILS';display:block;margin-bottom:18px;color:#a65a41;font:700 9px 'DM Sans',sans-serif;letter-spacing:.13em}.stack-form label{display:block;margin:0 0 14px;color:#435146;font:700 11px 'DM Sans',sans-serif}.stack-form input:not([type=hidden]),.stack-form textarea{display:block;width:100%;min-width:0;padding:12px 13px;margin-top:7px;border:1px solid #e2e6de;border-radius:9px;background:#fcfcfa;color:#26382e;font:12px 'DM Sans',sans-serif}.stack-form input:focus,.stack-form textarea:focus{outline:3px solid #58735c20;border-color:#8ba08a}.stack-form textarea{min-height:100px;resize:vertical}.stack-form small{display:block;margin-top:6px;color:#7f887f;font:10px/1.5 'DM Sans',sans-serif}.stack-form .button{background:#c9583c}.stack-form input[type=hidden]{display:none!important}.stack-form #pickup-location-button{margin-top:10px}.pickup-hint{padding:10px 12px;border-radius:8px;background:#f5f5ef;color:#758078;font:10px/1.5 'DM Sans',sans-serif}.stack-form>button[type=submit]{width:100%;margin-top:5px;padding:13px}.onboard-page>.stack-form>input[type=hidden]{display:none!important}
+@media(max-width:760px){.onboard-page{grid-template-columns:1fr;gap:14px;padding:26px 17px 50px}.onboard-intro{position:static;padding:8px 0}.onboard-page h1{font-size:clamp(38px,11vw,52px)}.onboard-note{margin-top:17px}.stack-form{padding:20px}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="onboard-page">
+  <div class="onboard-intro">
+  <div class="eyebrow">Restaurant onboarding</div>
+  <h1>Let’s bring your<br><em>kitchen online.</em></h1>
+  <p>Tell us about your kitchen and add a restaurant photo. Applications are reviewed before a restaurant can publish its menu or accept orders.</p>
+  <div class="onboard-note">Your pickup address and live location help delivery partners find the right kitchen entrance.</div>
+  </div>
+  <form class="stack-form" method="post" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label>Restaurant name<input name="name" required minlength="3"></label>
+    <label>Cuisine<input name="cuisine" value="Hyderabadi" required></label>
+    <label>Hyderabad area<input name="area" value="Hyderabad" required></label>
+    <label>Full restaurant pickup address<input name="address" required minlength="8" placeholder="Street, building, area and a nearby landmark"><small>This address and the captured live location will be sent to delivery partners.</small></label>
+    <label>Restaurant live location <small>Allow location access from the restaurant device so delivery partners can navigate directly to the kitchen.</small><button type="button" class="button" id="pickup-location-button">Capture live location</button></label>
+    <input type="hidden" name="pickup_latitude" id="pickup-latitude"><input type="hidden" name="pickup_longitude" id="pickup-longitude"><p class="pickup-hint" id="pickup-status" aria-live="polite">Location has not been captured yet.</p>
+    <label>About your kitchen<textarea name="description" maxlength="1000"></textarea></label>
+    <label>Restaurant photo<input type="file" name="restaurant_image" accept="image/jpeg,image/png,image/webp" required><small>JPG, PNG or WebP · up to 5 MB</small></label>
+    <button class="button">Submit for review <b>↗</b></button>
+  </form>
+</section>
+<script>
+(() => {
+  const status=document.getElementById('pickup-status'),latitude=document.getElementById('pickup-latitude'),longitude=document.getElementById('pickup-longitude');
+  document.getElementById('pickup-location-button').addEventListener('click',()=>{if(!navigator.geolocation){status.textContent='This device does not support live location.';return;}status.textContent='Waiting for location permission…';navigator.geolocation.getCurrentPosition(position=>{latitude.value=position.coords.latitude.toFixed(6);longitude.value=position.coords.longitude.toFixed(6);status.textContent='Restaurant live location captured. Delivery partners will use it as the pickup point.';},error=>{status.textContent=`Could not capture location: ${error.message}. Allow location access and try again.`;},{enableHighAccuracy:true,timeout:20000,maximumAge:0});});
+})();
+</script>
+{% endblock %}

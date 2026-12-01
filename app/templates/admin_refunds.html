@@ -1,0 +1,11 @@
+{% extends 'admin_base.html' %}
+{% block title %}Refund review · Admin · {{ brand }}{% endblock %}
+{% block admin_content %}
+<header class="admin-heading"><div><div class="admin-kicker">CUSTOMER CARE</div><h1>Refund review</h1><p>Review requests and record a decision. Approvals only mark development mock payments as refunded; no money moves.</p></div></header>
+<div class="admin-section-kicker">Queue summary</div>
+<div class="admin-grid"><article class="admin-stat"><small>WAITING FOR REVIEW</small><b>{{ refunds|selectattr('status','equalto','requested')|list|length }}</b></article><article class="admin-stat"><small>APPROVED · MOCK</small><b>{{ refunds|selectattr('status','equalto','approved_mock')|list|length }}</b></article><article class="admin-stat"><small>REJECTED</small><b>{{ refunds|selectattr('status','equalto','rejected')|list|length }}</b></article><article class="admin-stat"><small>TOTAL REQUESTS</small><b>{{ refunds|length }}</b></article></div>
+<div class="admin-section-kicker">Review requests</div>
+<section class="admin-panel"><h2>All refund requests</h2>
+{% for refund in refunds %}<div class="admin-row"><div class="admin-row-main"><b>Order #{{ refund.order_id }}</b><p>{{ refund.reason|default('No reason provided') }} · Customer {{ refund.customer_id }}</p><p>Requested {{ refund.created_at.strftime('%d %b %Y, %I:%M %p') if refund.created_at and refund.created_at.strftime is defined else refund.created_at }}</p></div><b>₹{{ '%.2f'|format(refund.amount/100) }}</b><span class="admin-pill {{ refund.status }}">{{ refund.status|replace('_',' ') }}</span>{% if refund.status == 'requested' %}<div class="admin-actions"><form method="post" action="{{ url_for('admin.review_refund',refund_id=refund.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="admin-button primary" name="decision" value="approve">Approve mock</button></form><form method="post" action="{{ url_for('admin.review_refund',refund_id=refund.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="admin-button danger" name="decision" value="reject">Reject</button></form></div>{% endif %}</div>{% else %}<div class="admin-empty">No refund requests have been submitted.</div>{% endfor %}
+</section>
+{% endblock %}

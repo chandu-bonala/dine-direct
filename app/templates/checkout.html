@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% block title %}Checkout · {{ brand }}{% endblock %}
+{% block screen_css %}
+<style>
+.checkout-wrap{max-width:1160px;margin:auto;padding:58px 24px;display:grid;grid-template-columns:1fr .8fr;gap:7vw;align-items:start}.checkout-wrap h1{font:800 clamp(42px,5vw,64px)/1.02 Manrope;letter-spacing:-.07em}.checkout-wrap h1 em{color:#bd593b;font:italic 500 .9em Georgia}.checkout-form{max-width:580px}.checkout-form label{display:block;margin:18px 0;font-size:12px;font-weight:700}.checkout-form textarea,.checkout-form select,.checkout-form input:not([type=checkbox]):not([type=hidden]){display:block;width:100%;margin-top:8px;padding:13px;border:1px solid #e2e6de;border-radius:9px;background:#fff}.checkout-form textarea{min-height:90px}.checkout-form .save-address{display:flex;align-items:center;gap:9px}.checkout-form .save-address input{width:auto}.location-tools{display:flex;align-items:center;flex-wrap:wrap;gap:12px 16px;padding:15px;background:#fff;border:1px solid #e5e8e1;border-radius:12px}.location-tools .button{flex:0 0 auto}.location-tools p,.checkout-note{color:#758078;font-size:11px;line-height:1.6}.location-tools #location-status{flex:1;min-width:180px;margin:0}.location-tools .checkout-note{flex-basis:100%;margin:0}.checkout-button{margin-top:12px}.checkout-form .full{width:100%;background:#bd593b}.price-card{padding:24px;background:#fff;border:1px solid #e5e8e1;border-radius:16px;box-shadow:0 20px 60px #1e2c1d12}.price-card h2{font:700 20px Manrope}.price-row{display:flex;justify-content:space-between;gap:15px;padding:11px 0;border-bottom:1px solid #f0f1ed;font-size:12px}.price-row.total{font-size:15px;font-weight:800}.price-card>small,.checkout-form>small{display:block;margin-top:15px;color:#758078;font-size:10px;line-height:1.6}.eyebrow{color:#bd593b;font-size:10px;font-weight:800;letter-spacing:.15em}
+@media(max-width:760px){.checkout-wrap{grid-template-columns:1fr;padding:35px 17px;gap:25px}.location-tools{align-items:flex-start;flex-direction:column}.location-tools #location-status{min-width:0}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="checkout-wrap">
+  <div><div class="eyebrow">ALMOST THERE</div><h1>Review your <em>order.</em></h1>
+    <form method="post" class="checkout-form">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="delivery_latitude" id="delivery-latitude" value="{{ location.lat if location else '' }}">
+      <input type="hidden" name="delivery_longitude" id="delivery-longitude" value="{{ location.lng if location else '' }}">
+      <input type="hidden" name="delivery_accuracy" id="delivery-accuracy" value="{{ location.accuracy_m if location else '' }}">
+      <label>Use a saved address<select name="saved_address" id="saved-address"><option value="">Enter a new address below</option>{% for saved in addresses %}<option value="{{ saved.address }}" data-lat="{{ saved.location.lat if saved.location else '' }}" data-lng="{{ saved.location.lng if saved.location else '' }}" data-accuracy="{{ saved.location.accuracy_m if saved.location else '' }}">{{ saved.label }} · {{ saved.address }}</option>{% endfor %}</select></label>
+      <label>Delivery address or delivery notes<textarea name="address" id="delivery-address" placeholder="Building, street, area, Hyderabad">{{ address_value|default('') }}</textarea></label>
+      <div class="location-tools"><button type="button" id="use-location" class="button">Use my live location</button><p id="location-status" aria-live="polite">Use your device location to add a delivery pin. Add apartment, floor or gate details above.</p><p class="checkout-note">Your device location is sent to Dine Direct only when you place the order. Add apartment, floor or gate details to help your delivery partner find you.</p></div>
+      <label class="save-address"><input type="checkbox" name="save_address"> Save this address and location to my account</label>
+      <label>Offer code<input name="coupon" value="{{ coupon_code or '' }}" placeholder="WELCOME10"></label>
+      <label>Delivery method<select name="delivery_method"><option>Platform-arranged delivery</option><option>Restaurant delivery</option></select></label>
+      {% if coupon_error %}<p class="checkout-note">{{ coupon_error }}</p>{% endif %}
+      <button class="button full">Place test order <b>↗</b></button><small>In development, this uses a mock payment. No real payment is taken.</small>
+    </form>
+  </div>
+  <aside class="price-card"><div class="eyebrow">PRICE BREAKDOWN</div><h2>Your order</h2>{% for item,qty in entries %}<div class="price-row"><span>{{ item.name }} × {{ qty }}</span><b>₹{{ '%.2f'|format(item.price*qty/100) }}</b></div>{% endfor %}<hr><div class="price-row"><span>Food subtotal</span><b>₹{{ '%.2f'|format(subtotal/100) }}</b></div><div class="price-row"><span>Packaging</span><b>₹{{ '%.2f'|format(packaging/100) }}</b></div><div class="price-row"><span>Estimated tax</span><b>₹{{ '%.2f'|format(tax/100) }}</b></div><div class="price-row"><span>Delivery charge</span><b>₹{{ '%.2f'|format(delivery/100) }}</b></div>{% if customer_credit %}<div class="price-row"><span>Membership delivery credit</span><b>−₹{{ '%.2f'|format(customer_credit/100) }}</b></div>{% endif %}{% if coupon_discount %}<div class="price-row"><span>Offer {{ coupon_code }}</span><b>−₹{{ '%.2f'|format(coupon_discount/100) }}</b></div>{% endif %}<div class="price-row"><span>Platform fee</span><b>₹0.00</b></div><hr><div class="price-row total"><span>Total payable</span><b>₹{{ '%.2f'|format(total/100) }}</b></div><small>Delivery charge is not the actual delivery cost. This development checkout does not take a real payment.</small></aside>
+</section>
+<script>
+(() => {
+  const latInput=document.getElementById('delivery-latitude'),lngInput=document.getElementById('delivery-longitude'),accuracyInput=document.getElementById('delivery-accuracy'),address=document.getElementById('delivery-address'),status=document.getElementById('location-status');
+  const pin=(lat,lng,accuracy=0)=>{
+    lat=Number(lat);lng=Number(lng);if(!Number.isFinite(lat)||!Number.isFinite(lng))return;
+    latInput.value=lat.toFixed(6);lngInput.value=lng.toFixed(6);accuracyInput.value=Number(accuracy||0).toFixed(1);
+    status.textContent=`Delivery pin set · ${lat.toFixed(5)}, ${lng.toFixed(5)} · GPS accuracy about ${Math.round(accuracy||0)} m`;
+    if(!address.value.trim())address.value=`Pinned delivery location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+  };
+  const existingLat=latInput.value||'{{ location.lat if location else "" }}',existingLng=lngInput.value||'{{ location.lng if location else "" }}';
+  if(existingLat&&existingLng)pin(existingLat,existingLng,accuracyInput.value||0);
+  document.getElementById('use-location').addEventListener('click',()=>{
+    if(!navigator.geolocation){status.textContent='This browser does not support GPS. Enter your delivery address manually.';return;}
+    status.textContent='Waiting for your browser location permission…';
+    navigator.geolocation.getCurrentPosition(position=>pin(position.coords.latitude,position.coords.longitude,position.coords.accuracy),error=>{status.textContent=`Could not get location: ${error.message}. You can enter your delivery address manually.`;},{enableHighAccuracy:true,timeout:20000,maximumAge:10000});
+  });
+  document.getElementById('saved-address').addEventListener('change',event=>{const option=event.target.selectedOptions[0];if(!option||!event.target.value)return;address.value=event.target.value;if(option.dataset.lat&&option.dataset.lng)pin(option.dataset.lat,option.dataset.lng,option.dataset.accuracy||0);else{latInput.value='';lngInput.value='';accuracyInput.value='';status.textContent='This saved address does not have a saved location. Use live location or enter your address manually.';}});
+})();
+</script>
+{% endblock %}

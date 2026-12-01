@@ -1,0 +1,7 @@
+{% extends 'admin_base.html' %}
+{% block title %}Audit log · Admin · {{ brand }}{% endblock %}
+{% block admin_content %}
+<header class="admin-heading"><div><div class="admin-kicker">ACCOUNTABILITY</div><h1>Audit log</h1><p>Recent administrative and operational changes recorded by the application.</p></div></header>
+<div class="admin-section-kicker">Change history</div>
+<section class="admin-panel"><div class="admin-panel-head"><h2>Recent activity</h2><span class="admin-credit">Latest {{ entries|length }} records</span></div>{% if entries %}<div class="admin-table-wrap"><table class="admin-table"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>{% for entry in entries %}<tr><td>{{ entry.created_at.strftime('%d %b %Y, %I:%M %p') if entry.created_at and entry.created_at.strftime is defined else entry.created_at }}</td><td>{{ entry.actor_id|default('System') }}</td><td>{{ entry.action|replace('_',' ')|title }}</td><td>{{ entry.target|default('—') }}</td><td>{% if entry.status %}{{ entry.status }}{% elif entry.decision %}{{ entry.decision }}{% elif entry.active is defined %}Active: {{ entry.active }}{% else %}—{% endif %}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="admin-empty">Administrative activity will be recorded here.</div>{% endif %}</section>
+{% endblock %}

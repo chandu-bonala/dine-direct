@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Dine Direct accesses Firestore only from its trusted Flask server using
+    // Firebase Admin SDK. Admin SDK requests bypass client security rules.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

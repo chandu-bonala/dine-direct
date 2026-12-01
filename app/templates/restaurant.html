@@ -1,0 +1,106 @@
+{% extends 'base.html' %}
+{% block screen_css %}
+<style>
+:root{--paper:#fff;--canvas:#f6f5f0;--ink:#202821;--muted:#758078;--line:#e7e9e3;--accent:#d85c3d;--green:#315c48}*{box-sizing:border-box}body{margin:0;background:var(--canvas);color:var(--ink);font:15px 'DM Sans',sans-serif}a{color:inherit;text-decoration:none}button,input{font:inherit}.detail-hero{padding:58px clamp(22px,8vw,110px);background:#e9ede6;display:grid;grid-template-columns:1.3fr .7fr;align-items:center;gap:40px}.detail-hero h1{font:700 clamp(42px,6vw,76px)/1 Manrope;letter-spacing:-.07em;margin:12px 0}.detail-hero p{max-width:560px;color:var(--muted);line-height:1.7}.detail-art{width:100%;height:250px;border-radius:18px;object-fit:cover;background:#d6a77a}.status-pill{display:inline-block;margin-top:8px;padding:8px 12px;border-radius:99px;background:#e1eee3;color:var(--green);font-size:11px;font-weight:700}.section{max-width:1200px;margin:auto;padding:52px 24px}.section-head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:22px}.section-head h2{margin:7px 0;font:700 30px Manrope}.eyebrow{font-size:9px;font-weight:800;letter-spacing:.16em;color:#bc593b}.quiet,.sample-note{color:var(--muted);font-size:12px}.menu-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.menu-item{display:flex;align-items:flex-start;gap:16px;padding:18px;background:white;border:1px solid var(--line);border-radius:14px}.menu-item>img{width:112px;height:112px;object-fit:cover;border-radius:11px}.menu-item-copy{flex:1;min-width:0}.menu-item h3{font:700 17px Manrope;margin:8px 0}.menu-item p{color:var(--muted);font-size:12px;line-height:1.5}.menu-item b{display:block;margin-top:10px}.veg-icon{width:30px;color:#61804f}.add-button{width:40px;height:40px;flex:0 0 40px;border:0;border-radius:50%;background:var(--accent);color:white;font-size:22px;cursor:pointer}.add-button:hover{background:#a9432b}.favorite-form{margin-top:14px}.section h2.reviews-title{margin-top:45px}.review{display:flex;gap:14px;margin:10px 0;padding:16px;background:white;border-radius:12px}.review p{margin:0}.cart-notice{position:fixed;right:22px;bottom:22px;z-index:5;max-width:min(390px,calc(100vw - 44px));padding:14px 18px;border-radius:10px;background:#26372d;color:white;box-shadow:0 10px 35px #17231c30}.cart-notice.error{background:#9b4931}dialog{width:min(520px,calc(100vw - 28px));padding:0;border:0;border-radius:18px;box-shadow:0 25px 80px #1118}dialog::backdrop{background:#17231c99;backdrop-filter:blur(3px)}.product-dialog{overflow:hidden;background:#fff}.dialog-image{width:100%;height:220px;object-fit:cover;background:#e5e7df}.dialog-body{padding:24px}.dialog-body h2{margin:6px 0;font:700 26px Manrope}.dialog-close{float:right;border:0;background:none;font-size:23px;cursor:pointer}.dialog-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px}.quantity-picker{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden}.quantity-picker button{width:38px;height:40px;border:0;background:#f5f5f0;cursor:pointer}.quantity-picker input{width:48px;border:0;text-align:center}.dialog-actions .button{min-height:40px;padding:10px 15px;border:0;border-radius:8px;background:#26372d;color:#fff;font-weight:700;cursor:pointer}.dialog-actions .button.primary{background:var(--accent)}@media(max-width:700px){.detail-hero{grid-template-columns:1fr;padding:42px 22px}.detail-art{height:180px}.menu-grid{grid-template-columns:1fr}.section-head{align-items:flex-start;flex-direction:column}.menu-item>img{width:82px;height:82px}.dialog-image{height:180px}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="detail-hero">
+  <div>
+    <div class="eyebrow">{{ place.cuisine }} · {{ place.area }}</div>
+    <h1>{{ place.name }}</h1>
+    <p>{{ place.description }}</p>
+    <span class="status-pill">{% if place.is_open %}Open for orders{% else %}Currently closed{% endif %}</span>
+    {% if current_user.is_authenticated and current_user.role == 'customer' %}
+    <form class="favorite-form" method="post" action="{{ url_for('customer.toggle_favorite',restaurant_id=place.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button">{{ 'Remove saved kitchen' if is_favorite else 'Save kitchen' }}</button></form>
+    {% endif %}
+  </div>
+  {% if place.image_url %}<img class="detail-art" src="{{ place.image_url }}" alt="{{ place.name }} restaurant">{% else %}<div class="detail-art" aria-hidden="true"></div>{% endif %}
+</section>
+<section class="section menu-section">
+  <div class="section-head"><div><div class="eyebrow">THE MENU</div><h2>Made with <em>care.</em></h2></div><span class="quiet">Prices in ₹ · packaging ₹{{ '%.2f'|format(place.get('packaging_fee', 0)/100) }} per order</span></div>
+  <div class="menu-grid">
+    {% for item in place.get('items', []) if item.get('available', True) %}
+    <article class="menu-item">
+      {% if item.image_url %}<img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy">{% else %}<div class="veg-icon">●</div>{% endif %}
+      <div class="menu-item-copy"><span>{{ item.category }}</span><h3>{{ item.name }}</h3><p>{{ item.description }}</p><b>₹{{ '%.2f'|format(item.price/100) }}</b></div>
+      {% if current_user.is_authenticated and current_user.role == 'customer' %}<button class="add-button" type="button" data-open-product data-name="{{ item.name }}" data-description="{{ item.description }}" data-price="{{ '%.2f'|format(item.price/100) }}" data-image="{{ item.image_url }}" data-id="{{ item.id }}" aria-label="Choose how to order {{ item.name }}" {% if not place.is_open %}disabled{% endif %}>+</button>{% endif %}
+    </article>
+    {% endfor %}
+  </div>
+  <h2 class="reviews-title">Customer reviews{% if reviews %} · {{ '%.1f'|format((reviews|sum(attribute='rating'))/reviews|length) }}/5{% endif %}</h2>
+  {% for review in reviews %}<article class="review"><b>{{ review.rating }}/5</b><p>{{ review.text }} <small>{{ review.customer_name }}</small></p></article>{% else %}<p class="sample-note">No reviews yet.</p>{% endfor %}
+  <p class="sample-note">This menu is sample development content. Delivery charge is shown before placing an order.</p>
+</section>
+{% if current_user.is_authenticated and current_user.role == 'customer' %}
+<dialog id="product-dialog" class="product-dialog" aria-labelledby="dialog-title">
+  <img id="dialog-image" class="dialog-image" alt="">
+  <div class="dialog-body">
+    <button type="button" class="dialog-close" data-close-dialog aria-label="Close">×</button>
+    <div class="eyebrow">ADD SOMETHING GOOD</div><h2 id="dialog-title"></h2><p id="dialog-description" class="quiet"></p><b id="dialog-price"></b>
+    <div class="dialog-actions">
+      <div class="quantity-picker"><button type="button" data-quantity-change="-1" aria-label="Decrease quantity">−</button><input id="dialog-quantity" type="number" min="1" max="20" value="1" aria-label="Quantity"><button type="button" data-quantity-change="1" aria-label="Increase quantity">+</button></div>
+      <button type="button" class="button" data-cart-action="cart">Add to cart</button>
+      <button type="button" class="button primary" data-cart-action="order">Order now</button>
+    </div>
+  </div>
+</dialog>
+<div id="cart-notice" class="cart-notice" role="status" hidden></div>
+<script>
+(() => {
+  const dialog = document.getElementById('product-dialog');
+  const notice = document.getElementById('cart-notice');
+  let selectedId = '';
+  document.querySelectorAll('[data-open-product]').forEach(button => button.addEventListener('click', () => {
+    selectedId = button.dataset.id;
+    document.getElementById('dialog-title').textContent = button.dataset.name;
+    document.getElementById('dialog-description').textContent = button.dataset.description || '';
+    document.getElementById('dialog-price').textContent = `₹${button.dataset.price}`;
+    const image = document.getElementById('dialog-image');
+    image.src = button.dataset.image || '';
+    image.hidden = !button.dataset.image;
+    image.alt = button.dataset.name;
+    document.getElementById('dialog-quantity').value = 1;
+    dialog.showModal();
+  }));
+  document.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
+  document.querySelectorAll('[data-quantity-change]').forEach(button => button.addEventListener('click', () => {
+    const input = document.getElementById('dialog-quantity');
+    input.value = Math.max(1, Math.min(20, Number(input.value || 1) + Number(button.dataset.quantityChange)));
+  }));
+  document.querySelectorAll('[data-cart-action]').forEach(button => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      const addItem = async replaceCart => {
+        const body = new FormData();
+        body.set('quantity', document.getElementById('dialog-quantity').value || '1');
+        body.set('replace_cart', String(replaceCart));
+        const response = await fetch(`/customer/cart/add/${encodeURIComponent(selectedId)}`, {
+          method: 'POST', body, headers: {Accept: 'application/json', 'X-CSRFToken': document.querySelector('input[name="csrf_token"]').value}
+        });
+        return {response, result: await response.json()};
+      };
+      let {response, result} = await addItem(false);
+      if (response.status === 409 && result.requires_replace) {
+        if (!window.confirm(result.error)) return;
+        ({response, result} = await addItem(true));
+      }
+      if (!response.ok || !result.ok) throw new Error(result.error || 'Could not update your cart.');
+      if (button.dataset.cartAction === 'order') { window.location.assign("{{ url_for('customer.checkout') }}"); return; }
+      const bagCount = document.querySelector('[data-cart-count]');
+      if (bagCount) bagCount.textContent = result.cart_count;
+      dialog.close();
+      notice.classList.remove('error');
+      notice.textContent = `${result.message} Your bag has ${result.cart_count} item${result.cart_count === 1 ? '' : 's'}.`;
+      notice.hidden = false;
+      window.setTimeout(() => { notice.hidden = true; }, 3500);
+    } catch (error) {
+      notice.textContent = error.message;
+      notice.classList.add('error');
+      notice.hidden = false;
+    } finally { button.disabled = false; }
+  }));
+})();
+</script>
+{% endif %}
+{% endblock %}

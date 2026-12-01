@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}Delivery partner access · {{ brand }}{% endblock %}
+{% block screen_css %}<style>
+.delivery-access{max-width:720px;margin:70px auto;padding:clamp(28px,6vw,58px);background:#fff;border:1px solid #e5e8e1;border-radius:20px}.delivery-access .eyebrow{color:#bd593b;font-size:10px;font-weight:800;letter-spacing:.15em}.delivery-access h1{font:800 clamp(38px,6vw,60px)/1.02 Manrope;letter-spacing:-.07em}.delivery-access p{color:#758078;line-height:1.7}.delivery-access-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:20px}
+</style>{% endblock %}
+{% block content %}<section class="delivery-access"><div class="eyebrow">DELIVERY PARTNER DESK</div><h1>This page is for delivery partners.</h1><p>You’re signed in with a <b>{{ role }}</b> account. Sign in with a delivery partner account to open the delivery desk. New delivery accounts must be verified before accepting jobs.</p><div class="delivery-access-actions"><a class="button" href="{{ url_for('main.home') }}">Back to Dine Direct</a><a class="button button-light" href="{{ url_for('main.contact') }}">Contact support</a></div></section>{% endblock %}

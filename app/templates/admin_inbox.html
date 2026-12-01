@@ -1,0 +1,9 @@
+{% extends 'admin_base.html' %}
+{% block title %}Contact inbox · Admin · {{ brand }}{% endblock %}
+{% block admin_content %}
+<header class="admin-heading"><div><div class="admin-kicker">CUSTOMER & PARTNER SUPPORT</div><h1>Contact inbox</h1><p>Review messages submitted through the public contact form and mark handled requests resolved.</p></div></header>
+<div class="admin-section-kicker">Inbox summary</div>
+<div class="admin-grid"><article class="admin-stat"><small>NEW MESSAGES</small><b>{{ messages|selectattr('status','equalto','new')|list|length }}</b></article><article class="admin-stat"><small>RESOLVED</small><b>{{ messages|selectattr('status','equalto','resolved')|list|length }}</b></article><article class="admin-stat"><small>IN VIEW</small><b>{{ messages|length }}</b></article></div>
+<div class="admin-section-kicker">Support requests</div>
+<section class="admin-panel"><h2>Latest messages</h2>{% for message in messages %}<article class="admin-row"><div class="admin-row-main"><b>{{ message.email }}</b><p>{{ message.message }}</p><p>Received {{ message.created_at.strftime('%d %b %Y, %I:%M %p') if message.created_at and message.created_at.strftime is defined else message.created_at }}</p></div><span class="admin-pill {{ 'pending' if message.status == 'new' else '' }}">{{ message.status }}</span>{% if message.status == 'new' %}<form method="post" action="{{ url_for('admin.resolve_contact',message_id=message.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="admin-button primary">Mark resolved</button></form>{% endif %}</article>{% else %}<div class="admin-empty">The inbox is empty.</div>{% endfor %}</section>
+{% endblock %}

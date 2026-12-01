@@ -1,0 +1,34 @@
+{% extends 'admin_base.html' %}
+{% block title %}Admin overview · {{ brand }}{% endblock %}
+{% block admin_content %}
+<header class="admin-heading"><div><div class="admin-kicker">PLATFORM OPERATIONS</div><h1>Good morning,<br>admin.</h1><p>Review applications, follow orders and keep the marketplace running smoothly.</p></div><a class="admin-button primary" href="{{ url_for('admin.analytics') }}">Open analytics ↗</a></header>
+<div class="admin-section-kicker">Marketplace snapshot</div>
+<div class="admin-grid">
+  <article class="admin-stat"><small>RESTAURANTS</small><b>{{ metrics.restaurants }}</b><p>{{ pending_restaurants }} waiting for review</p></article>
+  <article class="admin-stat"><small>ORDERS</small><b>{{ metrics.orders }}</b><p>{{ metrics.open_orders }} currently in progress</p></article>
+  <article class="admin-stat"><small>FOOD VALUE · SAMPLE</small><b>₹{{ '%.2f'|format(metrics.food_gmv/100) }}</b><p>Cancelled orders excluded</p></article>
+  <article class="admin-stat"><small>REFUNDS TO REVIEW</small><b>{{ metrics.refunds }}</b><p><a class="admin-link" href="{{ url_for('admin.refunds_console') }}">Open refund queue →</a></p></article>
+</div>
+<div class="admin-section-kicker">Delivery &amp; ledger</div>
+<div class="admin-grid">
+  <article class="admin-stat"><small>DELIVERY PARTNERS</small><b>{{ metrics.delivery_partners }}</b><p>{{ pending_delivery }} awaiting verification</p></article>
+  <article class="admin-stat"><small>DELIVERED ORDERS</small><b>{{ metrics.delivered_orders }}</b><p>From available order records</p></article>
+  <article class="admin-stat"><small>SIMULATED CUSTOMER CHARGES</small><b>₹{{ '%.2f'|format(metrics.customer_charges/100) }}</b><p>Development ledger only</p></article>
+  <article class="admin-stat"><small>DELIVERY SUBSIDY</small><b>₹{{ '%.2f'|format(metrics.delivery_subsidy/100) }}</b><p>Estimated, not a settlement figure</p></article>
+</div>
+<div class="admin-note warning">Payments, refunds and the financial ledger are development simulations. These numbers are operational estimates, not settled revenue.</div>
+<div class="admin-section-kicker">Action queue</div>
+<section class="admin-panel">
+  <div class="admin-panel-head"><h2>Needs your attention</h2><a href="{{ url_for('admin.applications') }}">Review applications ↗</a></div>
+  {% if pending_restaurants or pending_delivery or metrics.refunds %}
+    {% if pending_restaurants %}<div class="admin-row"><div class="admin-row-main"><b>{{ pending_restaurants }} restaurant application{{ '' if pending_restaurants == 1 else 's' }}</b><p>Review photos, details and menus before publishing.</p></div><a class="admin-button primary" href="{{ url_for('admin.applications') }}">Review</a></div>{% endif %}
+    {% if pending_delivery %}<div class="admin-row"><div class="admin-row-main"><b>{{ pending_delivery }} delivery partner application{{ '' if pending_delivery == 1 else 's' }}</b><p>Verify partners before they can claim delivery jobs.</p></div><a class="admin-button primary" href="{{ url_for('admin.applications') }}">Review</a></div>{% endif %}
+    {% if metrics.refunds %}<div class="admin-row"><div class="admin-row-main"><b>{{ metrics.refunds }} refund request{{ '' if metrics.refunds == 1 else 's' }}</b><p>Review customer requests. Approvals are simulated.</p></div><a class="admin-button primary" href="{{ url_for('admin.refunds_console') }}">Review</a></div>{% endif %}
+  {% else %}<div class="admin-empty">Everything is up to date. New applications and requests will appear here.</div>{% endif %}
+</section>
+<div class="admin-section-kicker">Latest activity</div>
+<section class="admin-panel">
+  <div class="admin-panel-head"><h2>Recent orders</h2><a href="{{ url_for('admin.orders_console') }}">All orders ↗</a></div>
+  {% for order in recent_orders %}<div class="admin-row"><div class="admin-row-main"><b>#{{ order.public_id }}</b><p>{{ order.restaurant_name }} · {{ order.created_at.strftime('%d %b, %I:%M %p') if order.created_at and order.created_at.strftime is defined else order.created_at }}</p></div><span class="admin-pill {{ order.status }}">{{ order.status|replace('_',' ') }}</span><b>₹{{ '%.2f'|format(order.total/100) }}</b></div>{% else %}<div class="admin-empty">Orders will appear here after customers place them.</div>{% endfor %}
+</section>
+{% endblock %}
