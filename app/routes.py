@@ -843,19 +843,25 @@ def onboard():
             flash("Add the full restaurant pickup address for delivery partners.", "error")
         elif not coordinates(request.form.get("pickup_latitude"), request.form.get("pickup_longitude")):
             flash("Set the restaurant pickup pin using the map or your live location.", "error")
-        elif not request.files.get("restaurant_image") or not request.files["restaurant_image"].filename:
-            flash("Add a restaurant photo to submit your application.", "error")
         else:
-            try:
-                image_url = save_uploaded_image(request.files["restaurant_image"], "restaurants")
-            except ValueError as error:
-                flash(str(error), "error")
-            else:
-                slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + "-" + uuid4().hex[:5]
-                pickup_location = coordinates(request.form.get("pickup_latitude"), request.form.get("pickup_longitude"))
-                add("restaurants", {"owner_id":str(current_user.id), "name":name, "slug":slug, "description":request.form.get("description", "").strip(), "cuisine":request.form.get("cuisine", "Indian").strip(), "area":request.form.get("area", "Hyderabad").strip(), "address":request.form.get("address", "").strip(), "location":pickup_location, "image_url":image_url, "verified":False, "application_status":"pending", "is_open":False, "packaging_fee":0, "items":[], "created_at":now_iso()})
-                flash("Application submitted. The team will review it shortly.", "success")
-                return redirect(url_for("restaurant.restaurant_dashboard"))
+            image_url = request.form.get("restaurant_image_url", "").strip()
+            image_upload = request.files.get("restaurant_image")
+            if image_url:
+                parsed_image_url = urlparse(image_url)
+                if parsed_image_url.scheme != "https" or not parsed_image_url.netloc or parsed_image_url.username or parsed_image_url.password:
+                    flash("Restaurant photo links must be valid HTTPS URLs.", "error")
+                    return render_template("onboard.html")
+            if image_upload and image_upload.filename:
+                try:
+                    image_url = save_uploaded_image(image_upload, "restaurants")
+                except ValueError as error:
+                    flash(str(error), "error")
+                    return render_template("onboard.html")
+            slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") + "-" + uuid4().hex[:5]
+            pickup_location = coordinates(request.form.get("pickup_latitude"), request.form.get("pickup_longitude"))
+            add("restaurants", {"owner_id":str(current_user.id), "name":name, "slug":slug, "description":request.form.get("description", "").strip(), "cuisine":request.form.get("cuisine", "Indian").strip(), "area":request.form.get("area", "Hyderabad").strip(), "address":request.form.get("address", "").strip(), "location":pickup_location, "image_url":image_url, "verified":False, "application_status":"pending", "is_open":False, "packaging_fee":0, "items":[], "created_at":now_iso()})
+            flash("Application submitted. The team will review it shortly.", "success")
+            return redirect(url_for("restaurant.restaurant_dashboard"))
     return render_template("onboard.html")
 
 

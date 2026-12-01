@@ -31,8 +31,6 @@ def create_app(config_object=Config):
         not app.config.get("SECRET_KEY") or app.config["SECRET_KEY"] == "dev-only-change-me"
     ):
         raise RuntimeError("Set a strong SECRET_KEY in the production environment before starting Dine Direct.")
-    if os.getenv("VERCEL") == "1" and not os.getenv("FIREBASE_STORAGE_BUCKET"):
-        raise RuntimeError("Set FIREBASE_STORAGE_BUCKET before starting Dine Direct on Vercel.")
     login_manager.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
