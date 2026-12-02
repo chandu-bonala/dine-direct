@@ -53,7 +53,7 @@ The project exports its Flask application from `index.py` and includes `vercel.j
 - `FIREBASE_CREDENTIALS_JSON`: the complete service account JSON stored as a Vercel secret. Never commit or share this key.
 - `APP_ENV=production`.
 
-The application database is Cloud Firestore. `FIREBASE_STORAGE_BUCKET` is optional and only needed for durable image file uploads. Without it, restaurant onboarding can omit a photo or use a publicly accessible HTTPS image URL; attempts to upload a file on Vercel will show an error. Firestore rules and indexes must be deployed separately. Do not run the development seed command against production. The in-memory rate limiter is per instance; configure `REDIS_URL` if shared rate limiting is required.
+The application database is Cloud Firestore. Vercel Blob stores uploaded restaurant and menu images; connect the public Blob store to this Vercel project for Production and Preview. Vercel provides the Blob store ID and OIDC credentials automatically. Image URLs are saved in Firestore. Vercel uploads are limited to 4 MB per image. Firestore rules and indexes must be deployed separately. Do not run the development seed command against production. The in-memory rate limiter is per instance; configure `REDIS_URL` if shared rate limiting is required.
 
 ## Delivery maps and location sharing
 
@@ -65,7 +65,7 @@ The maps use Leaflet and the standard OpenStreetMap tile service, with visible a
 
 `.env.example` contains placeholders only. A payment provider has not been integrated. Provider order creation, signature and webhook verification, idempotency and refunds must be completed before enabling real payments. Never store card details or trust a frontend payment flag. The local seed creates the sample customer (`demo-customer@example.test`), delivery partner (`demo-delivery@example.test`) and sample kitchen (`kitchen@example.test`); each uses `sample-password` for local demonstrations only.
 
-Address geocoding, SMS/OTP delivery, push messages and real payment processing are not connected. Delivery GPS requires partner permission and runs only when sharing is enabled; order status and delivery board updates use polling. Password reset and email verification links are shown only in development until a mail provider is configured. Development image uploads are validated and stored under `app/static/uploads`; on Vercel, durable file uploads are optional and require Firebase Storage. The application database itself remains Firestore.
+Address geocoding, SMS/OTP delivery, push messages and real payment processing are not connected. Delivery GPS requires partner permission and runs only when sharing is enabled; order status and delivery board updates use polling. Password reset and email verification links are shown only in development until a mail provider is configured. Development image uploads are validated and stored under `app/static/uploads`; Vercel image uploads use Vercel Blob while Firestore remains the application database.
 
 ## Database / economics
 
@@ -106,8 +106,8 @@ The checked-in workflow tests still target the former SQLAlchemy implementation 
 - Add transactional locking/stock reservations, pricing rules, delivery credit eligibility and contribution margin ledger.
 - Configure rate limiting with Redis in production; this MVP does not yet apply route-specific limits.
 - Replace policy placeholders with reviewed terms, privacy, delivery and refund policies.
-- Add upload handling, backups/recovery, monitoring, logging redaction and operational incident procedures.
+- Add backups/recovery, monitoring, logging redaction and operational incident procedures.
 
 ## Limitations
 
-This remains an MVP, not a launch-ready marketplace. Real payment and refunds, email/OTP delivery, map routing/live tracking, durable production image storage, settlement accounting and production operations require provider setup. Membership billing, coupons and refunds are development simulations. The rate limiter uses process memory unless `REDIS_URL` is configured. Checkout, addresses, favorites, reviews, in-app notifications and partner workflows run through Firestore. Page-specific CSS is embedded in each screen template; the shared base supplies navigation and footer markup only.
+This remains an MVP, not a launch-ready marketplace. Real payment and refunds, email/OTP delivery, map routing/live tracking, settlement accounting and production operations require provider setup. Membership billing, coupons and refunds are development simulations. The rate limiter uses process memory unless `REDIS_URL` is configured. Checkout, addresses, favorites, reviews, in-app notifications and partner workflows run through Firestore. Page-specific CSS is embedded in each screen template; the shared base supplies navigation and footer markup only.
