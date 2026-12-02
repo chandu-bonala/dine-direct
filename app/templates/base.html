@@ -70,5 +70,33 @@
     <div class="footer-main"><a class="site-brand footer-brand" href="{{ url_for('main.home') }}"><span class="brand-glyph">n</span><span>{{ brand }}<small>HYDERABAD, INDIA</small></span></a><div class="footer-note"><span>GOOD FOOD, CLOSE TO HOME.</span><p>Built around the kitchens and people<br>that make Hyderabad feel like home.</p></div><div class="footer-links"><a href="{{ url_for('main.about') }}">About</a><a href="{{ url_for('main.contact') }}">Contact</a><a href="{{ url_for('main.policy',name='privacy') }}">Privacy</a><a href="{{ url_for('main.policy',name='terms') }}">Terms</a><a href="{{ url_for('main.policy',name='refunds') }}">Refunds</a></div></div>
     <div class="footer-bottom"><span>© 2026 {{ brand }} · Made for Hyderabad</span><span>GOOD FOOD. FAIR DEAL.</span></div>
   </footer>
+  <script>
+  (() => {
+    const regions = [...document.querySelectorAll('[data-live-refresh]')];
+    if (!regions.length) return;
+    let running = false;
+    const refresh = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const response = await fetch(window.location.href, {headers: {Accept: 'text/html', 'X-Live-Refresh': '1'}, cache: 'no-store', credentials: 'same-origin'});
+        if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return;
+        const fresh = new DOMParser().parseFromString(await response.text(), 'text/html');
+        regions.forEach(region => {
+          const replacement = fresh.querySelector(region.dataset.liveRefresh);
+          if (replacement && region.isConnected && !region.contains(document.activeElement) && region.innerHTML !== replacement.innerHTML) {
+            region.innerHTML = replacement.innerHTML;
+            region.dispatchEvent(new CustomEvent('live:updated', {bubbles: true}));
+          }
+        });
+      } catch (_error) {
+        // A network hiccup should not interrupt the page or its forms.
+      } finally { running = false; }
+    };
+    const interval = Math.max(8000, ...regions.map(region => Number(region.dataset.liveInterval) || 0));
+    window.setInterval(refresh, interval);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  })();
+  </script>
 </body>
 </html>

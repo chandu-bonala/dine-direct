@@ -9,7 +9,7 @@ body{margin:0;background:#f6f5f0;color:#202821;font:15px 'DM Sans',sans-serif}a{
   <div class="eyebrow">{{ 'Your saved kitchens' if favorites_view else 'The good stuff, close by' }}</div>
   <h1>{{ 'Your favourites.' if favorites_view else 'Find your favourite.' }}</h1>
   <form class="searchbox compact"><span>⌕</span><input name="q" value="{{ q }}" placeholder="Restaurant, cuisine or dish"><button class="button">Search <b>↗</b></button></form>
-  <div class="restaurant-grid">
+  <div class="restaurant-grid" data-live-refresh=".restaurant-grid">
     {% for place in restaurants %}
     <a class="restaurant-card" href="{{ url_for('main.restaurant_detail',slug=place.slug) }}">
       <div class="food-photo">{% if place.image_url %}<img src="{{ place.image_url }}" alt="{{ place.name }}" loading="lazy">{% endif %}<span class="photo-label">{{ place.cuisine }}</span>{% if place.is_open %}<span class="open-label"><i></i> Open</span>{% endif %}</div>

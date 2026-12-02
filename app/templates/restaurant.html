@@ -5,7 +5,7 @@
 </style>
 {% endblock %}
 {% block content %}
-<section class="detail-hero">
+<section class="detail-hero" data-live-refresh=".detail-hero">
   <div>
     <div class="eyebrow">{{ place.cuisine }} · {{ place.area }}</div>
     <h1>{{ place.name }}</h1>
@@ -17,7 +17,7 @@
   </div>
   {% if place.image_url %}<img class="detail-art" src="{{ place.image_url }}" alt="{{ place.name }} restaurant">{% else %}<div class="detail-art" aria-hidden="true"></div>{% endif %}
 </section>
-<section class="section menu-section">
+<section class="section menu-section" data-live-refresh=".menu-section">
   <div class="section-head"><div><div class="eyebrow">THE MENU</div><h2>Made with <em>care.</em></h2></div><span class="quiet">Prices in ₹ · packaging ₹{{ '%.2f'|format(place.get('packaging_fee', 0)/100) }} per order</span></div>
   <div class="menu-grid">
     {% for item in place.get('items', []) if item.get('available', True) %}
@@ -51,7 +51,9 @@
   const dialog = document.getElementById('product-dialog');
   const notice = document.getElementById('cart-notice');
   let selectedId = '';
-  document.querySelectorAll('[data-open-product]').forEach(button => button.addEventListener('click', () => {
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-open-product]');
+    if (!button) return;
     selectedId = button.dataset.id;
     document.getElementById('dialog-title').textContent = button.dataset.name;
     document.getElementById('dialog-description').textContent = button.dataset.description || '';
@@ -62,7 +64,7 @@
     image.alt = button.dataset.name;
     document.getElementById('dialog-quantity').value = 1;
     dialog.showModal();
-  }));
+  });
   document.querySelector('[data-close-dialog]').addEventListener('click', () => dialog.close());
   document.querySelectorAll('[data-quantity-change]').forEach(button => button.addEventListener('click', () => {
     const input = document.getElementById('dialog-quantity');
