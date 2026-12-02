@@ -2,6 +2,7 @@
 import re
 import hashlib
 import secrets
+from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 from urllib.parse import urljoin, urlparse
@@ -22,6 +23,20 @@ customer = Blueprint("customer", __name__, url_prefix="/customer")
 restaurant = Blueprint("restaurant", __name__, url_prefix="/restaurant")
 admin = Blueprint("admin", __name__, url_prefix="/admin")
 delivery = Blueprint("delivery", __name__, url_prefix="/delivery")
+
+
+def rupees_to_paise(value):
+    """Parse a rupee amount with up to two decimals into integer paise."""
+    try:
+        amount = Decimal((value or "").strip())
+    except (InvalidOperation, AttributeError):
+        return 0
+    if not amount.is_finite() or amount <= 0:
+        return 0
+    paise = amount * 100
+    if paise != paise.to_integral_value():
+        return 0
+    return int(paise)
 
 
 def roles(*allowed):
@@ -875,12 +890,9 @@ def menu_manage():
         abort(403)
     if request.method == "POST":
         name = request.form.get("name", "").strip()
-        try:
-            price = int(request.form.get("price", "0"))
-        except ValueError:
-            price = 0
+        price = rupees_to_paise(request.form.get("price", "0"))
         if not name or price < 1:
-            flash("Enter an item name and price in paise.", "error")
+            flash("Enter an item name and a valid price in rupees (up to two decimal places).", "error")
         else:
             image_url = request.form.get("image_url", "").strip()
             image_upload = request.files.get("image")
@@ -909,14 +921,11 @@ def edit_menu_item(item_id):
     name = request.form.get("name", "").strip()
     image_url = request.form.get("image_url", "").strip()
     image_upload = request.files.get("image")
-    try:
-        price = int(request.form.get("price", "0"))
-    except ValueError:
-        price = 0
+    price = rupees_to_paise(request.form.get("price", "0"))
     for item in place.get("items", []):
         if str(item.get("id")) == item_id:
             if len(name) < 2 or price < 1:
-                flash("Add an item name and valid price in paise.", "error")
+                flash("Add an item name and a valid price in rupees (up to two decimal places).", "error")
                 return redirect(url_for("restaurant.menu_manage"))
             if image_upload and image_upload.filename:
                 try:

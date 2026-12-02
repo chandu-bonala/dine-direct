@@ -69,7 +69,7 @@ Address geocoding, SMS/OTP delivery, push messages and real payment processing a
 
 ## Database / economics
 
-All monetary integer values are paise. Sample tax (5%) and delivery costs (₹40 customer fee, ₹60 actual delivery cost) are development policy only. Food order value is not platform revenue. Production settlement and margin reporting need a ledger and reconciliation integration.
+Money is entered and displayed in rupees; the app stores monetary values internally as integer paise for accurate calculations. Sample tax (5%) and delivery costs (₹40 customer fee, ₹60 actual delivery cost) are development policy only. Food order value is not platform revenue. Production settlement and margin reporting need a ledger and reconciliation integration.
 
 ### Firestore collections
 

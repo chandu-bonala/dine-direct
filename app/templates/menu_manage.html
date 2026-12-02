@@ -32,7 +32,7 @@
       <form class="menu-form" method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label class="field">Dish name<input name="name" required placeholder="e.g. Hyderabadi dum biryani"></label>
-        <label class="field">Price in paise<input type="number" name="price" min="1" required placeholder="e.g. 22000"><small>₹220.00 is entered as 22000 paise</small></label>
+        <label class="field">Price (₹)<input type="number" name="price" min="0.01" step="0.01" required placeholder="e.g. 220.00"><small>Enter the amount in rupees.</small></label>
         <label class="field">Menu category<input name="category" value="Popular" placeholder="Popular, Mains, Drinks..."></label>
         <label class="field">Short description<input name="description" placeholder="What makes this dish special?"></label>
         <label class="field">Dish photo<input class="upload-box" type="file" name="image" accept="image/jpeg,image/png,image/webp"><small>JPG, PNG or WebP · up to 5 MB</small></label>
@@ -53,7 +53,7 @@
           <details class="item-edit"><summary>Edit</summary><div class="edit-backdrop" hidden><section class="edit-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-title-{{ item.id }}"><div class="edit-dialog-head"><div><small>Update menu item</small><h3 id="edit-title-{{ item.id }}">Edit {{ item.name }}</h3></div><button type="button" class="edit-close" aria-label="Close edit dialog">×</button></div><form class="edit-form" method="post" enctype="multipart/form-data" action="{{ url_for('restaurant.edit_menu_item',item_id=item.id) }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <label class="field">Dish name<input name="name" value="{{ item.name }}" required></label>
-            <label class="field">Price in paise<input name="price" type="number" min="1" value="{{ item.price }}" required></label>
+            <label class="field">Price (₹)<input name="price" type="number" min="0.01" step="0.01" value="{{ '%.2f'|format(item.price/100) }}" required></label>
             <label class="field">Category<input name="category" value="{{ item.category }}"></label>
             <label class="field">Description<input name="description" value="{{ item.description }}"></label>
             <label class="field">Replace photo<input class="upload-box" type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
