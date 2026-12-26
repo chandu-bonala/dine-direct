@@ -25,6 +25,7 @@ def app(monkeypatch):
             "users", "restaurants", "reviews", "orders", "subscriptions",
             "subscription_plans", "notifications", "delivery_jobs", "refunds",
             "coupons", "financial_ledger", "contact_messages", "audit_logs",
+            "genie_conversations",
         )
     }
 

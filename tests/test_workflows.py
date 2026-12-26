@@ -29,6 +29,33 @@ def test_customer_menu_offers_order_and_cart_without_redirect(client, login_as):
     assert response.json["cart_count"] == 2
 
 
+def test_genie_conversation_adds_available_menu_item_to_customer_bag(client, login_as):
+    login_as("customer-1")
+    response = client.post("/customer/genie/search", json={"message": "Add one Rice Bowl to my bag"})
+    assert response.status_code == 200
+    assert response.json["intent"] == "add"
+    assert response.json["results"][0]["name"] == "Rice Bowl"
+    assert "added" in response.json["message"].casefold()
+    with client.session_transaction() as session:
+        assert session["cart"] == {"item-1": 1}
+
+
+def test_genie_combo_asks_for_budget_before_building(client, login_as):
+    login_as("customer-1")
+    response = client.post("/customer/genie/search", json={"message": "Build me a meal combo"})
+    assert response.status_code == 200
+    assert response.json["intent"] == "combo"
+    assert response.json["results"] == []
+    assert "budget" in response.json["message"].casefold()
+
+
+def test_genie_vegetarian_request_uses_menu_metadata(client, login_as):
+    login_as("customer-1")
+    response = client.post("/customer/genie/search", json={"message": "Need a vegetarian?"})
+    assert response.status_code == 200
+    assert [row["name"] for row in response.json["results"]] == ["Rice Bowl"]
+
+
 def test_customer_can_replace_mixed_restaurant_cart(client, login_as, app):
     login_as("customer-1")
     app.test_store["restaurants"]["restaurant-2"] = {

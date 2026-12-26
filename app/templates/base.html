@@ -37,6 +37,7 @@
     <div class="site-actions">
       {% if current_user.is_authenticated %}
         {% if current_user.role=='customer' %}
+          <a class="account-link" href="{{ url_for('customer.genie') }}">✦ AI</a>
           <a class="account-link" href="{{ url_for('customer.orders') }}">Orders</a>
           <a class="bag-link" href="{{ url_for('customer.cart') }}">Bag <span class="bag-count" data-cart-count>{{ session.get('cart', {}).values()|sum }}</span><span>↗</span></a>
         {% elif current_user.role=='restaurant' %}
@@ -45,6 +46,7 @@
           <a class="account-link" href="{{ url_for('delivery.delivery_dashboard') }}">Delivery desk</a>
         {% elif current_user.role=='admin' %}
           <a class="account-link" href="{{ url_for('admin.admin_dashboard') }}">Operations</a>
+          <a class="account-link" href="{{ url_for('customer.genie') }}">Genie AI</a>
         {% endif %}
         <form method="post" action="{{ url_for('auth.logout') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="signout-link">Sign out</button></form>
       {% else %}

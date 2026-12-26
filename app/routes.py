@@ -1,6 +1,8 @@
 """Flask screen workflows backed exclusively by Cloud Firestore."""
 import re
 import hashlib
+import json
+import os
 import secrets
 from decimal import Decimal, InvalidOperation
 from datetime import datetime, timedelta, timezone
@@ -72,6 +74,29 @@ def menu_item(item_id):
     return None
 
 
+def dietary_item_error(item, preferences):
+    """Deterministic profile checks; missing catalogue metadata fails closed."""
+    diet = preferences.get("diet")
+    allergens = {str(value).casefold().strip() for value in preferences.get("allergens", [])}
+    if diet:
+        category = item.get("dietary_category") or item.get("veg_type") or ("veg" if item.get("vegetarian") is True else None)
+        if diet == "veg" and category not in ("veg", "jain"):
+            return "This item is not verified as vegetarian."
+        if diet == "jain" and not item.get("jain_friendly", category == "jain"):
+            return "This item is not verified as Jain-friendly."
+        if diet == "eggetarian" and category not in ("veg", "jain", "egg"):
+            return "This item is not verified as eggetarian-compatible."
+        if diet in ("veg", "jain", "eggetarian") and not category:
+            return "Dietary information is missing for this item."
+    if allergens:
+        if "allergens" not in item or not isinstance(item.get("allergens"), list):
+            return "Allergen information is unknown for this item, so it cannot be added with your saved allergy restrictions."
+        present = allergens.intersection(str(value).casefold().strip() for value in item["allergens"])
+        if present:
+            return "This item lists an allergen from your saved restrictions."
+    return None
+
+
 def restaurant_orders(place_id, limit=100):
     return query("orders", "restaurant_id", str(place_id), "created_at", True, limit)
 
@@ -98,6 +123,15 @@ def coordinates(latitude, longitude, accuracy=None):
     if not (-90 <= lat <= 90 and -180 <= lng <= 180):
         return None
     return {"lat": round(lat, 6), "lng": round(lng, 6), "accuracy_m": round(accuracy_m, 1)}
+
+
+def production_mode():
+    """Use one production check for Vercel and conventional Flask deployments."""
+    return (
+        str(current_app.config.get("APP_ENV", os.getenv("APP_ENV", ""))).lower() == "production"
+        or str(current_app.config.get("FLASK_ENV", os.getenv("FLASK_ENV", ""))).lower() == "production"
+        or os.getenv("VERCEL") == "1"
+    )
 
 
 def fresh_live_location(job, require_pickup=False):
@@ -139,7 +173,7 @@ def subscriptions_for(user_id):
 
 
 def start_subscription(user_id, plan, audience):
-    if current_app.config.get("FLASK_ENV") == "production":
+    if production_mode():
         return False
     active = customer_subscription(user_id) if audience == "customer" else None
     if audience == "restaurant":
@@ -349,7 +383,7 @@ def register():
             put("users", user_id, data)
             login_user(User(user_id, data))
             link = issue_token("email_verifications", user_id, "auth.verify_email_token")
-            if current_app.config.get("FLASK_ENV") != "production":
+            if not production_mode():
                 flash("Account created. Development email verification link: " + link, "success")
             else:
                 flash("Account created. Email verification is unavailable until an email provider is configured.", "error")
@@ -385,7 +419,7 @@ def forgot_password():
         email = request.form.get("email", "").strip().lower()
         found = query("users", "email", email, limit=1)
         if found:
-            if current_app.config.get("FLASK_ENV") != "production":
+            if not production_mode():
                 link = issue_token("password_resets", found[0]["id"], "auth.reset_password")
                 flash("Development password reset link: " + link, "success")
             else:
@@ -424,7 +458,7 @@ def resend_verification():
     user = document("users", current_user.id) or abort(404)
     if user.get("email_verified"):
         flash("Your email is already verified.", "success")
-    elif current_app.config.get("FLASK_ENV") == "production":
+    elif production_mode():
         flash("Email verification is unavailable until an email provider is configured.", "error")
     else:
         link = issue_token("email_verifications", current_user.id, "auth.verify_email_token")
@@ -453,6 +487,367 @@ def cart():
     lines = [(menu_item(iid), qty) for iid, qty in session.get("cart", {}).items()]
     lines = [(item, qty) for item, qty in lines if item and item.get("available") and item["restaurant"].get("is_open")]
     return render_template("cart.html", lines=lines)
+
+
+@customer.get("/genie")
+@roles("customer", "admin")
+def genie():
+    places = [p for p in all_restaurants() if p.get("verified") and p.get("is_open")]
+    conversations = query("genie_conversations", "user_id", str(current_user.id), "updated_at", True, 20)
+    dataset_places = [p for p in places if p.get("dataset_source") == "twiggy_genie_v1"]
+    dataset_dishes = sum(len(p.get("items", [])) for p in dataset_places)
+    profile = document("users", current_user.id) or {}
+    return render_template("genie.html", restaurants=places, conversations=conversations,
+                           preferences=profile.get("genie_preferences", {}),
+                           gemini_ready=bool(current_app.config.get("GEMINI_API_KEY")),
+                           dataset_restaurants=len(dataset_places), dataset_dishes=dataset_dishes,
+                           available_restaurants=len(places),
+                           available_dishes=sum(1 for place in places for item in place.get("items", []) if item.get("available")))
+
+
+@customer.get("/genie/conversation/<conversation_id>")
+@roles("customer", "admin")
+def genie_conversation(conversation_id):
+    conversation = document("genie_conversations", conversation_id)
+    if not conversation or conversation.get("user_id") != str(current_user.id):
+        abort(404)
+    return jsonify(id=conversation_id, title=conversation.get("title", "Conversation"), messages=conversation.get("messages", []))
+
+
+@customer.post("/genie/search")
+@limiter.limit("15 per minute")
+@roles("customer", "admin")
+def genie_search():
+    data = request.get_json(silent=True) or {}
+    message = str(data.get("message", "")).strip()[:500]
+    if not message:
+        return jsonify(error="Tell Genie what you’d like help with."), 400
+    profile = document("users", current_user.id) or {}
+    preferences = profile.get("genie_preferences", {})
+    conversation_id = str(data.get("conversation_id", ""))
+    if not conversation_id:
+        conversation_id = uuid4().hex
+    conversation = document("genie_conversations", conversation_id)
+    if conversation and conversation.get("user_id") != str(current_user.id):
+        abort(404)
+    conversation = conversation or {}
+    history = list((conversation or {}).get("messages", []))[-38:]
+    from .genie_ai import LANGUAGES, answer, interpret_request
+    language_key = preferences.get("language", "en")
+    language = LANGUAGES.get(language_key, "English")
+    intent = interpret_request(message, history, language)
+    language_key = str(intent.get("language", language_key)).lower()
+    language = LANGUAGES.get(language_key, language)
+    intent_name = str(intent.get("intent", "search")).lower()
+    if intent_name in ("add", "remove", "replace", "set_quantity") and current_user.role != "customer":
+        abort(403)
+    pending_action = (conversation or {}).get("pending_action") or {}
+    if pending_action.get("kind") == "cancel" and message.casefold().strip() in {"yes", "yes cancel", "confirm", "confirm cancel", "ஆம்", "हां", "हाँ"}:
+        intent_name = "cancel_order"
+    reply = ""
+    candidates = []
+    weather = None
+
+    if intent_name == "insights":
+        if current_user.role != "admin":
+            abort(403)
+        orders_data = query("orders", limit=1000)
+        restaurants_data = query("restaurants", limit=500)
+        users_data = query("users", limit=1000)
+        ledger_data = query("financial_ledger", limit=1000)
+        context = {
+            "orders_sampled": len(orders_data),
+            "order_statuses": {status: sum(1 for row in orders_data if row.get("status") == status) for status in sorted({str(row.get("status", "unknown")) for row in orders_data})},
+            "food_value_paise": sum(int(row.get("food_subtotal", 0) or 0) for row in orders_data if row.get("status") != "cancelled"),
+            "restaurants_sampled": len(restaurants_data),
+            "verified_restaurants": sum(1 for row in restaurants_data if row.get("verified")),
+            "active_users_sampled": sum(1 for row in users_data if row.get("active", True)),
+            "ledger_rows_sampled": len(ledger_data),
+            "estimated_delivery_subsidy_paise": sum(int(row.get("delivery_subsidy", 0) or 0) for row in ledger_data),
+        }
+        reply = answer(message, context, language, "Summarize these sampled admin metrics and give up to three practical suggestions. State that the figures are capped samples, not complete accounting.")
+    elif intent_name == "reviews":
+        places = [p for p in all_restaurants() if p.get("verified")]
+        query_text = (str(intent.get("query") or "") + " " + message).casefold()
+        place = next((p for p in places if p.get("name", "").casefold() in query_text), None)
+        if not place and len(places) == 1:
+            place = places[0]
+        if place:
+            reviews = query("reviews", "restaurant_id", place["id"], limit=100)
+            review_records = [{"rating": row.get("rating"), "review": row.get("text", "")} for row in reviews]
+            reply = answer(message, {"restaurant": place.get("name"), "reviews": review_records}, language, "Summarize only these real customer reviews, mentioning recurring positives and concerns. If there are no reviews, say so.")
+        else:
+            reply = answer(message, [p.get("name") for p in places[:30]], language, "Ask which restaurant's genuine customer reviews the user wants summarized.")
+    elif intent_name in ("cancel_order", "track_order"):
+        if current_user.role != "customer":
+            abort(403)
+        orders_data = query("orders", "customer_id", str(current_user.id), "created_at", True, 30)
+        pending = (conversation or {}).get("pending_action") or {}
+        confirm = message.casefold().strip() in {"yes", "yes cancel", "confirm", "confirm cancel", "ஆம்", "हां", "हाँ"}
+        if intent_name == "cancel_order" and pending.get("kind") == "cancel" and confirm:
+            order = document("orders", pending.get("order_id", ""))
+            if order and order.get("customer_id") == str(current_user.id) and cancel_mock_order(order, str(current_user.id)):
+                reply = answer(message, {"order": order.get("public_id"), "status": "cancelled", "payment": "simulated refund; no money moved"}, language, "Confirm the development order was cancelled and clearly say no money moved.")
+                conversation["pending_action"] = None
+            else:
+                reply = "That order can no longer be cancelled here. Open its order page to see the available options."
+        elif intent_name == "cancel_order":
+            order = next((row for row in orders_data if row.get("status") == "placed"), None)
+            if order:
+                conversation_pending = {"kind": "cancel", "order_id": order["id"]}
+                conversation["pending_action"] = conversation_pending
+                reply = answer(message, {"order": order.get("public_id", order["id"]), "status": order.get("status")}, language, "Ask for explicit yes/no confirmation before cancelling this placed order.")
+            else:
+                reply = "I couldn’t find an order that is still eligible for cancellation. You can open your order history for details."
+        else:
+            order = orders_data[0] if orders_data else None
+            if order:
+                reply = answer(message, {"order": order.get("public_id", order["id"]), "restaurant": order.get("restaurant_name"), "status": order.get("status"), "status_history": order.get("status_history", [])}, language, "Give a concise support update using only this signed-in customer's most recent order. Link them to Order history for actions.")
+            else:
+                reply = "You don’t have an order yet. I can help find a meal from the available menus."
+    else:
+        query_text = str(intent.get("query") or message).strip()
+        if intent_name == "recommend":
+            query_text = ""
+        if intent_name == "combo":
+            query_text = str(intent.get("query") or "")
+        terms = [term for term in re.findall(r"[\w₹]+", query_text.casefold()) if len(term) > 2 and term not in {"find", "show", "food", "dish", "meal", "with", "for", "the", "and", "something", "please", "vegetarian", "veggie", "vegan", "veg", "jain", "eggetarian", "nonveg", "under", "need", "want", "recommend"}]
+        budget_paise = None
+        try:
+            if intent.get("budget_rupees") is not None:
+                budget_paise = int(float(intent["budget_rupees"]) * 100)
+        except (TypeError, ValueError, OverflowError):
+            pass
+        if budget_paise is None and preferences.get("budget") is not None:
+            budget_paise = int(preferences["budget"]) * 100
+        if intent_name == "combo" and budget_paise is None:
+            reply = "What total budget should I use for your meal combo? For example, ‘build a combo under ₹500’."
+            history.extend([{"role": "user", "text": message, "created_at": now_iso()}, {"role": "assistant", "text": reply, "created_at": now_iso()}])
+            put("genie_conversations", conversation_id, {"user_id": str(current_user.id), "title": conversation.get("title") or message[:60] or "New conversation", "messages": history[-40:], "last_results": conversation.get("last_results", []), "pending_action": conversation.get("pending_action"), "updated_at": now_iso()})
+            return jsonify(results=[], message=reply, conversation_id=conversation_id, intent=intent_name)
+        requested_diet = intent.get("diet")
+        diet = preferences.get("diet") or (requested_diet if requested_diet in ("veg", "jain", "eggetarian", "nonveg") else None)
+        if not diet:
+            if re.search(r"\b(vegetarian|veggie|vegan)\b", message, re.I):
+                diet = "veg"
+            elif re.search(r"\bjain\b", message, re.I):
+                diet = "jain"
+            elif re.search(r"\beggetarian\b", message, re.I):
+                diet = "eggetarian"
+            elif re.search(r"\b(non.?veg|meat)\b", message, re.I):
+                diet = "nonveg"
+        active_terms = {str(term).casefold() for term in preferences.get("allergens", []) if isinstance(term, str)}
+        active_terms.update(str(term).casefold() for term in data.get("allergens", []) if isinstance(term, str))
+        places = [p for p in all_restaurants() if p.get("verified") and p.get("is_open")]
+        favorites = set(profile.get("favorites", [])) if current_user.role == "customer" else set()
+        orders_data = query("orders", "customer_id", str(current_user.id), limit=100) if current_user.role == "customer" else []
+        ordered_ids = {line.get("item_id") for order in orders_data for line in order.get("lines", [])}
+        favorite_dishes = {line.get("item_name", "").casefold() for order in orders_data for line in order.get("lines", []) if line.get("item_id") in ordered_ids}
+        mood = str(intent.get("mood", "")).casefold()
+        meal_time = str(intent.get("meal_time", "")).casefold()
+        if meal_time not in ("breakfast", "lunch", "snack", "dinner"):
+            local_hour = (datetime.now(timezone.utc) + timedelta(hours=5, minutes=30)).hour
+            meal_time = "breakfast" if 5 <= local_hour < 11 else "lunch" if 11 <= local_hour < 16 else "snack" if 16 <= local_hour < 19 else "dinner"
+        weather_data = data.get("weather") or {}
+        if data.get("weather_request"):
+            point = coordinates(data.get("latitude"), data.get("longitude"))
+            if point:
+                try:
+                    from urllib.parse import urlencode
+                    from urllib.request import urlopen
+                    weather_url = "https://api.open-meteo.com/v1/forecast?" + urlencode({"latitude": point["lat"], "longitude": point["lng"], "current": "temperature_2m,precipitation,weather_code", "timezone": "auto"})
+                    with urlopen(weather_url, timeout=5) as response:
+                        weather_data = json.loads(response.read(20000).decode("utf-8")).get("current", {})
+                    weather = {"source": "Open-Meteo", "temperature_c": weather_data.get("temperature_2m"), "precipitation_mm": weather_data.get("precipitation"), "weather_code": weather_data.get("weather_code")}
+                except Exception:
+                    current_app.logger.info("Genie weather lookup unavailable")
+                    weather_data = {}
+        for place in places:
+            for item in place.get("items", []):
+                if not item.get("available"):
+                    continue
+                category = item.get("dietary_category") or item.get("veg_type") or ("veg" if item.get("vegetarian") is True else None)
+                metadata_known = "allergens" in item and isinstance(item.get("allergens"), list)
+                if diet == "veg" and category not in ("veg", "jain"):
+                    continue
+                if diet == "jain" and not item.get("jain_friendly", category == "jain"):
+                    continue
+                if diet == "eggetarian" and category not in ("veg", "jain", "egg"):
+                    continue
+                if diet == "nonveg" and category not in ("nonveg", "egg"):
+                    continue
+                if active_terms and (not metadata_known or active_terms.intersection(str(a).casefold() for a in item.get("allergens", []))):
+                    continue
+                if budget_paise is not None and int(item.get("price", 0)) > budget_paise:
+                    continue
+                haystack = " ".join([item.get("name", ""), item.get("description", ""), place.get("name", ""), place.get("cuisine", ""), place.get("area", "")]).casefold()
+                if terms and not any(term in haystack for term in terms):
+                    continue
+                score = sum(2 for term in terms if term in haystack)
+                if place["id"] in favorites:
+                    score += 4
+                if item.get("name", "").casefold() in favorite_dishes:
+                    score += 3
+                if mood and mood in {"happy", "celebration", "comfort", "tired", "light", "spicy", "sad"}:
+                    mood_terms = {"comfort": ["biryani", "rice", "soup"], "light": ["salad", "idli", "fruit"], "spicy": ["spicy", "chilli", "masala"], "celebration": ["feast", "special", "biryani"], "tired": ["comfort", "rice", "noodles"], "sad": ["dessert", "chocolate", "comfort"], "happy": ["special", "dessert"]}.get(mood, [])
+                    score += sum(1 for word in mood_terms if word in haystack)
+                candidates.append({"id": item.get("id"), "name": item.get("name"), "price": int(item.get("price", 0)), "price_rupees": round(int(item.get("price", 0)) / 100, 2), "restaurant": place.get("name"), "restaurant_id": place["id"], "area": place.get("area", ""), "category": item.get("category", ""), "description": item.get("description", ""), "score": score, "url": url_for("customer.add_to_cart", item_id=item.get("id"))})
+        candidates.sort(key=lambda row: (-row["score"], row["price"]))
+        if intent_name == "combo" and budget_paise:
+            combos = []
+            by_place = {}
+            for item in candidates:
+                by_place.setdefault(item["restaurant_id"], []).append(item)
+            for rows in by_place.values():
+                picked, total, categories = [], 0, set()
+                for item in sorted(rows, key=lambda row: row["price"]):
+                    if len(picked) >= 3:
+                        break
+                    if total + item["price"] <= budget_paise and (item.get("category") not in categories or len(picked) < 2):
+                        picked.append(item); total += item["price"]; categories.add(item.get("category"))
+                if len(picked) >= 2:
+                    combos.append({"name": f"{picked[0]['restaurant']} meal combo", "restaurant": picked[0]["restaurant"], "price": total, "items": picked, "kind": "combo"})
+            candidates = sorted(combos, key=lambda row: row["price"])
+        if intent_name == "clarify" or bool(intent.get("needs_clarification")):
+            reply = answer(message, candidates[:5], language, str(intent.get("clarification") or "Ask one short, specific clarification before changing the bag."))
+        elif intent_name in ("add", "remove", "replace", "set_quantity"):
+            ordinal = re.search(r"\b(first|1st|second|2nd|third|3rd)\b", message.casefold())
+            if ordinal and conversation:
+                index = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2}[ordinal.group(1)]
+                old_results = conversation.get("last_results", [])
+                selected_id = old_results[index].get("id") if index < len(old_results) else None
+                if selected_id:
+                    candidates = [row for row in candidates if row.get("id") == selected_id] or [row for place in all_restaurants() for item in place.get("items", []) if item.get("id") == selected_id for row in [{"id": item["id"], "name": item["name"], "price": int(item["price"]), "restaurant": place["name"], "restaurant_id": place["id"], "url": url_for("customer.add_to_cart", item_id=item["id"])}]]
+            item_query = str(intent.get("item", "")).casefold()
+            if item_query:
+                named = [row for row in candidates if item_query in row.get("name", "").casefold()]
+                if named:
+                    candidates = named
+            if intent_name in ("add", "replace", "set_quantity") and candidates:
+                item = candidates[0]
+                quantity = max(1, min(20, int(intent.get("quantity", 1) or 1)))
+                cart_data = dict(session.get("cart", {}))
+                active_restaurants = {found["restaurant_id"] for iid in cart_data if (found := menu_item(iid))}
+                if intent_name == "replace":
+                    cart_data = {}
+                if active_restaurants and item["restaurant_id"] not in active_restaurants and intent_name != "replace":
+                    reply = "Your bag contains another restaurant. Say ‘replace my bag with this’ if you want to switch restaurants."
+                else:
+                    cart_data[item["id"]] = quantity if intent_name == "set_quantity" else min(20, int(cart_data.get(item["id"], 0)) + quantity)
+                    session["cart"] = cart_data
+                    if intent_name == "set_quantity":
+                        reply = f"Set {item['name']} quantity to {quantity}. Review your bag before checkout."
+                    elif intent_name == "replace":
+                        reply = f"Replaced your bag with {quantity} × {item['name']}. Review it before checkout."
+                    else:
+                        reply = f"Added {quantity} × {item['name']} to your bag. Review it before checkout."
+            elif intent_name == "remove" and candidates:
+                item_id = candidates[0]["id"]
+                cart_data = dict(session.get("cart", {}))
+                cart_data.pop(item_id, None)
+                session["cart"] = cart_data
+                reply = f"Removed {candidates[0]['name']} from your bag."
+            elif intent_name == "remove" and not candidates:
+                if re.search(r"\b(clear|empty|remove all)\b.*\b(bag|cart)\b|\b(clear|empty) my (bag|cart)\b", message.casefold()):
+                    session["cart"] = {}
+                    reply = "I cleared your bag."
+                else:
+                    reply = "I couldn’t identify that item in your bag, so I left the bag unchanged. Tell me the dish name or ask me to clear the bag."
+            elif not candidates:
+                reply = "Which dish should I update? I couldn’t match that to an available menu item."
+        elif intent_name == "recommend":
+            weather_note = weather_data if weather_data else ("unavailable" if data.get("weather_request") else "not requested")
+            reply = answer(message, candidates[:6], language, f"Recommend a few available dishes using the customer's favorite restaurants and order history where present. The current meal period is {meal_time}. Mood: {mood or 'not specified'}. Weather data: {weather_note}.")
+        else:
+            reply = answer(message, candidates[:8], language, "Find matching available menu items. Ask a concise clarifying question if the request is ambiguous or too broad.")
+        if not reply:
+            reply = "I couldn’t find a matching available dish. Try a dish name, cuisine, mood, or budget."
+        if weather:
+            reply += f" Weather suggestion based on Open-Meteo: {weather.get('temperature_c')}°C; verify conditions locally."
+    history.extend([{"role": "user", "text": message, "created_at": now_iso()}, {"role": "assistant", "text": reply, "created_at": now_iso()}])
+    put("genie_conversations", conversation_id, {"user_id": str(current_user.id), "title": (conversation or {}).get("title") or message[:60] or "New conversation", "messages": history[-40:], "last_results": candidates[:8], "pending_action": (conversation or {}).get("pending_action"), "updated_at": now_iso()})
+    return jsonify(results=candidates[:8], message=reply, conversation_id=conversation_id, intent=intent_name, weather=weather)
+
+
+@customer.post("/genie/image-search")
+@roles("customer", "admin")
+@limiter.limit("5 per minute")
+def genie_image_search():
+    upload = request.files.get("image")
+    if not upload or not upload.filename:
+        return jsonify(error="Choose a food photo first."), 400
+    data = upload.stream.read(4 * 1024 * 1024 + 1)
+    if len(data) > 4 * 1024 * 1024:
+        return jsonify(error="Photos must be 4 MB or smaller."), 413
+    from io import BytesIO
+    from PIL import Image, UnidentifiedImageError
+    try:
+        image = Image.open(BytesIO(data))
+        if image.width * image.height > 40_000_000:
+            raise ValueError
+        image.verify()
+        image_type = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}.get(image.format)
+        if not image_type:
+            raise ValueError
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        return jsonify(error="Upload a valid JPG, PNG, or WebP food photo."), 400
+    from .genie_ai import identify_food_image
+    query_text, note = identify_food_image(data, image_type)
+    return jsonify(query=query_text, message=note)
+
+
+@customer.post("/genie/add-combo")
+@roles("customer")
+def genie_add_combo():
+    data = request.get_json(silent=True) or {}
+    ids = [str(value) for value in data.get("item_ids", [])][:5]
+    if len(ids) < 2 or len(set(ids)) != len(ids):
+        return jsonify(error="Choose a valid meal combo."), 400
+    found = [menu_item(item_id) for item_id in ids]
+    if any(not item or not item.get("available") or not item["restaurant"].get("is_open") for item in found):
+        return jsonify(error="A combo item is no longer available. Ask Genie for an updated combo."), 409
+    if len({item["restaurant_id"] for item in found}) != 1:
+        return jsonify(error="Combo items must come from one restaurant."), 400
+    profile = document("users", current_user.id) or {}
+    preferences = profile.get("genie_preferences", {})
+    errors = [dietary_item_error(item, preferences) for item in found]
+    if any(errors):
+        return jsonify(error=next(error for error in errors if error)), 409
+    cart_data = dict(session.get("cart", {}))
+    active_restaurants = {item["restaurant_id"] for item_id in cart_data if (item := menu_item(item_id))}
+    restaurant_id = found[0]["restaurant_id"]
+    if active_restaurants and active_restaurants != {restaurant_id}:
+        return jsonify(error="Your bag has items from another restaurant. Clear or replace it first."), 409
+    for item in found:
+        cart_data[item["id"]] = min(20, int(cart_data.get(item["id"], 0)) + 1)
+    session["cart"] = cart_data
+    return jsonify(ok=True, cart_count=sum(cart_data.values()), message="Combo items added to your bag. Review them before checkout.")
+    history.extend([{"role":"user", "text":message, "created_at":now_iso()}, {"role":"assistant", "text":reply, "created_at":now_iso()}])
+    put("genie_conversations", conversation_id, {"user_id":str(current_user.id), "title":(conversation or {}).get("title") or message[:60] or "New conversation", "messages":history[-40:], "updated_at":now_iso()})
+    return jsonify(results=candidates[:8], message=reply, conversation_id=conversation_id)
+
+
+@customer.route("/genie/preferences", methods=["GET", "POST"])
+@roles("customer")
+def genie_preferences():
+    user = document("users", current_user.id) or abort(404)
+    if request.method == "POST":
+        diet = request.form.get("diet", "").strip().lower()
+        if diet not in ("", "veg", "jain", "eggetarian", "nonveg"):
+            abort(400)
+        allergens = [part.strip()[:40].casefold() for part in request.form.get("allergens", "").split(",") if part.strip()][:20]
+        budget = request.form.get("budget", "").strip()
+        try:
+            budget = min(100000, max(0, int(budget))) if budget else None
+        except ValueError:
+            budget = None
+        language = request.form.get("language", "en").strip().lower()
+        if language not in ("en", "hi", "te", "hinglish"):
+            language = "en"
+        user["genie_preferences"] = {"diet":diet or None, "allergens":allergens, "budget":budget, "language":language}
+        put("users", user["id"], {key:value for key,value in user.items() if key != "id"})
+        return redirect(url_for("customer.genie"))
+    return jsonify(user.get("genie_preferences", {}))
 
 
 @customer.get("/favorites")
@@ -585,6 +980,34 @@ def review_order(order_id):
     return redirect(url_for("customer.order_detail", order_id=order_id))
 
 
+def cancel_mock_order(order, user_id):
+    """Apply the development cancellation state and its related records."""
+    if order.get("status") != "placed" or order.get("payment_provider") != "development_mock":
+        return False
+    order["status"] = "cancelled"
+    order["payment_status"] = "refunded_mock"
+    order.setdefault("status_history", []).append({"status": "cancelled", "created_at": now_iso()})
+    put("orders", order["id"], {key: value for key, value in order.items() if key != "id"})
+    ledger = document("financial_ledger", order["id"])
+    if ledger:
+        ledger["status"] = "simulated_refund"
+        put("financial_ledger", order["id"], {key: value for key, value in ledger.items() if key != "id"})
+    for job in query("delivery_jobs", "order_id", order["id"], limit=1):
+        job["status"] = "cancelled"
+        put("delivery_jobs", job["id"], {key: value for key, value in job.items() if key != "id"})
+    if order.get("coupon_code"):
+        coupons = query("coupons", "code", order["coupon_code"], limit=1)
+        if coupons:
+            coupon = coupons[0]
+            coupon["used_by"] = [uid for uid in coupon.get("used_by", []) if uid != str(user_id)]
+            put("coupons", coupon["id"], {key: value for key, value in coupon.items() if key != "id"})
+    add("refunds", {"order_id": order["id"], "customer_id": str(user_id), "amount": order.get("total", 0), "status": "simulated_refund", "reason": "Customer cancelled before restaurant acceptance.", "created_at": now_iso()})
+    place = document("restaurants", order.get("restaurant_id", ""))
+    if place:
+        notify(place.get("owner_id"), "order", "Order cancelled", f"Order #{order.get('public_id', order['id'])} was cancelled.")
+    return True
+
+
 @customer.post("/orders/<order_id>/cancel")
 @roles("customer")
 def cancel_order(order_id):
@@ -597,27 +1020,7 @@ def cancel_order(order_id):
     if order.get("payment_provider") != "development_mock":
         flash("A payment provider is required to refund this order.", "error")
         return redirect(url_for("customer.order_detail", order_id=order_id))
-    order["status"] = "cancelled"
-    order["payment_status"] = "refunded_mock"
-    order.setdefault("status_history", []).append({"status":"cancelled", "created_at":now_iso()})
-    put("orders", order_id, {key:value for key,value in order.items() if key != "id"})
-    ledger = document("financial_ledger", order_id)
-    if ledger:
-        ledger["status"] = "simulated_refund"
-        put("financial_ledger", order_id, {key:value for key,value in ledger.items() if key != "id"})
-    for job in query("delivery_jobs", "order_id", order_id, limit=1):
-        job["status"] = "cancelled"
-        put("delivery_jobs", job["id"], {key:value for key,value in job.items() if key != "id"})
-    if order.get("coupon_code"):
-        coupons = query("coupons", "code", order["coupon_code"], limit=1)
-        if coupons:
-            coupon = coupons[0]
-            coupon["used_by"] = [uid for uid in coupon.get("used_by", []) if uid != str(current_user.id)]
-            put("coupons", coupon["id"], {key:value for key,value in coupon.items() if key != "id"})
-    add("refunds", {"order_id":order_id, "customer_id":str(current_user.id), "amount":order.get("total", 0), "status":"simulated_refund", "reason":"Customer cancelled before restaurant acceptance.", "created_at":now_iso()})
-    place = document("restaurants", order.get("restaurant_id", ""))
-    if place:
-        notify(place.get("owner_id"), "order", "Order cancelled", f"Order #{order_id} was cancelled.")
+    cancel_mock_order(order, str(current_user.id))
     flash("Order cancelled. The development payment was marked as a simulated refund; no money moved.", "success")
     return redirect(url_for("customer.order_detail", order_id=order_id))
 
@@ -651,6 +1054,13 @@ def add_to_cart(item_id):
             return jsonify(ok=False, error="This item is currently unavailable."), 409
         flash("This item is currently unavailable.", "error")
     else:
+        profile = document("users", current_user.id) or {}
+        safety_error = dietary_item_error(item, profile.get("genie_preferences", {}))
+        if safety_error:
+            if wants_json:
+                return jsonify(ok=False, error=safety_error), 409
+            flash(safety_error, "error")
+            return redirect(safe_next(request.referrer) or url_for("customer.genie"))
         cart_data = session.get("cart", {})
         active_restaurants = {
             existing["restaurant_id"] for iid in cart_data
@@ -687,6 +1097,8 @@ def add_to_cart(item_id):
 @customer.post("/cart/update")
 @roles("customer")
 def update_cart():
+    profile = document("users", current_user.id) or {}
+    preferences = profile.get("genie_preferences", {})
     new_cart = {}
     for key, value in request.form.items():
         if key.startswith("qty_"):
@@ -695,6 +1107,10 @@ def update_cart():
             except ValueError:
                 continue
             if quantity and menu_item(item_id):
+                safety_error = dietary_item_error(menu_item(item_id), preferences)
+                if safety_error:
+                    flash(safety_error, "error")
+                    return redirect(url_for("customer.cart"))
                 new_cart[item_id] = quantity
     restaurant_ids = {menu_item(iid)["restaurant_id"] for iid in new_cart if menu_item(iid)}
     if len(restaurant_ids) > 1:
@@ -707,8 +1123,14 @@ def update_cart():
 @customer.route("/checkout", methods=["GET", "POST"])
 @roles("customer")
 def checkout():
+    profile_doc = document("users", current_user.id) or {}
+    preferences = profile_doc.get("genie_preferences", {})
     entries = [(menu_item(iid), int(qty)) for iid, qty in session.get("cart", {}).items()]
     entries = [(item, qty) for item, qty in entries if item and item.get("available") and item["restaurant"].get("is_open")]
+    safety_errors = [dietary_item_error(item, preferences) for item, _ in entries]
+    if any(safety_errors):
+        flash(next(error for error in safety_errors if error), "error")
+        return redirect(url_for("customer.cart"))
     if not entries:
         flash("Your cart is empty or an item is unavailable.", "error")
         return redirect(url_for("main.browse"))
@@ -741,6 +1163,10 @@ def checkout():
         if any(not item or not item.get("available") or not item["restaurant"].get("is_open") for item, _ in latest) or len({item["restaurant_id"] for item, _ in latest if item}) != 1:
             flash("A menu item changed. Review your cart and try again.", "error")
             return redirect(url_for("customer.cart"))
+        safety_errors = [dietary_item_error(item, preferences) for item, _ in latest]
+        if any(safety_errors):
+            flash(next(error for error in safety_errors if error), "error")
+            return redirect(url_for("customer.cart"))
         subtotal = sum(item["price"] * qty for item, qty in latest)
         tax = round(subtotal * .05)
         code = request.form.get("coupon", "").strip().upper()
@@ -752,7 +1178,7 @@ def checkout():
         customer_credit = checkout_credit(current_user.id, delivery_fee)
         delivery_due = delivery_fee - customer_credit
         total = max(0, subtotal + packaging + tax + delivery_due - coupon_discount)
-        if current_app.config.get("FLASK_ENV") == "production":
+        if production_mode():
             flash("Online payments are not configured. No order has been created.", "error")
             return redirect(url_for("customer.checkout"))
         order_id = uuid4().hex[:12].upper()

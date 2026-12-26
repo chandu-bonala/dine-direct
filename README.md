@@ -26,6 +26,7 @@ The first end-to-end workflow is customer registration → browse verified resta
 - Customer GPS pin capture at checkout, OSM maps for pickup/drop-off, and opt-in live delivery partner location sharing with customer-side order tracking.
 - Delivery partner desk with application status, ready job claiming, pickup/delivery actions, live location controls, maps and completed-delivery history.
 - Development sample restaurants and menus. No admin account is created by the general seed command.
+- Genie AI conversational search and multi-turn cart edits, preference-based recommendations, mood and meal-time picks, photo dish matching, voice input and spoken replies, English/Hindi/Telugu/Hinglish replies, combo suggestions, order support, review summaries, and admin-only metric insights.
 
 ## Requirements and local setup
 
@@ -67,6 +68,8 @@ The maps use Leaflet and the standard OpenStreetMap tile service, with visible a
 
 Address geocoding, SMS/OTP delivery, push messages and real payment processing are not connected. Delivery GPS requires partner permission and runs only when sharing is enabled; order status and delivery board updates use polling. Password reset and email verification links are shown only in development until a mail provider is configured. Development image uploads are validated and stored under `app/static/uploads`; Vercel image uploads use Vercel Blob while Firestore remains the application database.
 
+Genie sends conversational requests and, when a user asks for photo search, the uploaded food image to Gemini from the Flask server. Photo searches are limited to 4 MB and the uploaded image is not stored. Voice uses browser speech APIs. Weather suggestions ask for browser location only after the user selects the weather shortcut and query Open-Meteo for current conditions; coordinates are not stored in the user profile. Genie can edit the existing cart, but checkout remains a separate confirmation and production payments are not available. Review summaries use stored reviews; admin insight summaries are based on capped samples and are not financial reporting.
+
 ## Database / economics
 
 Money is entered and displayed in rupees; the app stores monetary values internally as integer paise for accurate calculations. Sample tax (5%) and delivery costs (₹40 customer fee, ₹60 actual delivery cost) are development policy only. Food order value is not platform revenue. Production settlement and margin reporting need a ledger and reconciliation integration.
@@ -89,6 +92,7 @@ Money is entered and displayed in rupees; the app stores monetary values interna
 | `coupons` | Offer code, discount rules, usage limits and redemption list |
 | `refunds` | Customer refund request/review state; mock cancellation is explicitly simulated |
 | `password_resets`, `email_verifications` | Hashed one-time token document IDs, owner, expiry and used state |
+| `genie_conversations` | Per-user Genie chat history and recent catalogue context |
 | `payment_events` | Reserved for verified provider webhook events; mock checkout does not write events |
 
 Menu items live inside restaurant documents so restaurant profile and menu edits are saved together. `firestore.rules` denies direct client access; the Flask Admin SDK bypasses these rules, so route authorization remains mandatory. `firebase.json` points the Firebase CLI to the rules and composite indexes.

@@ -8,3 +8,4 @@ vercel-blob>=0.5,<1
 Pillow>=10,<13
 gunicorn>=22,<24
 pytest>=8,<9
+google-genai>=1,<2
