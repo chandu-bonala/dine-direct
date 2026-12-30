@@ -21,7 +21,7 @@ The first end-to-end workflow is customer registration → browse verified resta
 - One-time development password recovery and email verification links; production delivery requires an email provider.
 - Itemized food, estimated tax, packaging, customer delivery fee, platform fee and actual delivery cost accounting.
 - Configurable sample Starter, Growth and Customer Plus plan records.
-- Development-only mock payment, visibly identified as simulated. Production checkout does not create an order until a payment provider is configured.
+- Development-only test checkout, visibly identified as simulated, and cash on delivery with payment due on delivery. Production checkout allows cash on delivery; simulated test checkout is disabled there.
 - Contact message storage, delivery address snapshots, transactional delivery job claiming and audit log entries.
 - Customer GPS pin capture at checkout, OSM maps for pickup/drop-off, and opt-in live delivery partner location sharing with customer-side order tracking.
 - Delivery partner desk with application status, ready job claiming, pickup/delivery actions, live location controls, maps and completed-delivery history.
@@ -64,7 +64,7 @@ The maps use Leaflet and the standard OpenStreetMap tile service, with visible a
 
 ## Configuration and integrations
 
-`.env.example` contains placeholders only. A payment provider has not been integrated. Provider order creation, signature and webhook verification, idempotency and refunds must be completed before enabling real payments. Never store card details or trust a frontend payment flag. The local seed creates the sample customer (`demo-customer@example.test`), delivery partner (`demo-delivery@example.test`) and sample kitchen (`kitchen@example.test`); each uses `sample-password` for local demonstrations only.
+`.env.example` contains placeholders only. A payment provider has not been integrated. Test checkout is simulation-only and cash on delivery remains due to the delivery partner; the app does not confirm cash collection. Provider order creation, signature and webhook verification, idempotency and refunds must be completed before enabling online payments. Never store card details or trust a frontend payment flag. The local seed creates the sample customer (`demo-customer@example.test`), delivery partner (`demo-delivery@example.test`) and sample kitchen (`kitchen@example.test`); each uses `sample-password` for local demonstrations only.
 
 Address geocoding, SMS/OTP delivery, push messages and real payment processing are not connected. Delivery GPS requires partner permission and runs only when sharing is enabled; order status and delivery board updates use polling. Password reset and email verification links are shown only in development until a mail provider is configured. Development image uploads are validated and stored under `app/static/uploads`; Vercel image uploads use Vercel Blob while Firestore remains the application database.
 

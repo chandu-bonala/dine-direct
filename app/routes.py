@@ -982,15 +982,17 @@ def review_order(order_id):
 
 def cancel_mock_order(order, user_id):
     """Apply the development cancellation state and its related records."""
-    if order.get("status") != "placed" or order.get("payment_provider") != "development_mock":
+    payment_method = order.get("payment_method") or ("test" if order.get("payment_provider") == "development_mock" else "")
+    if order.get("status") != "placed" or payment_method not in {"test", "cash_on_delivery"}:
         return False
     order["status"] = "cancelled"
-    order["payment_status"] = "refunded_mock"
+    is_test_payment = payment_method == "test"
+    order["payment_status"] = "refunded_mock" if is_test_payment else "not_due_cancelled"
     order.setdefault("status_history", []).append({"status": "cancelled", "created_at": now_iso()})
     put("orders", order["id"], {key: value for key, value in order.items() if key != "id"})
     ledger = document("financial_ledger", order["id"])
     if ledger:
-        ledger["status"] = "simulated_refund"
+        ledger["status"] = "simulated_refund" if is_test_payment else "cash_not_due_cancelled"
         put("financial_ledger", order["id"], {key: value for key, value in ledger.items() if key != "id"})
     for job in query("delivery_jobs", "order_id", order["id"], limit=1):
         job["status"] = "cancelled"
@@ -1001,7 +1003,8 @@ def cancel_mock_order(order, user_id):
             coupon = coupons[0]
             coupon["used_by"] = [uid for uid in coupon.get("used_by", []) if uid != str(user_id)]
             put("coupons", coupon["id"], {key: value for key, value in coupon.items() if key != "id"})
-    add("refunds", {"order_id": order["id"], "customer_id": str(user_id), "amount": order.get("total", 0), "status": "simulated_refund", "reason": "Customer cancelled before restaurant acceptance.", "created_at": now_iso()})
+    if is_test_payment:
+        add("refunds", {"order_id": order["id"], "customer_id": str(user_id), "amount": order.get("total", 0), "status": "simulated_refund", "reason": "Customer cancelled before restaurant acceptance.", "created_at": now_iso()})
     place = document("restaurants", order.get("restaurant_id", ""))
     if place:
         notify(place.get("owner_id"), "order", "Order cancelled", f"Order #{order.get('public_id', order['id'])} was cancelled.")
@@ -1017,11 +1020,15 @@ def cancel_order(order_id):
     if order.get("status") != "placed":
         flash("Orders can only be cancelled before the restaurant accepts them. Submit a refund request if the order was delivered.", "error")
         return redirect(url_for("customer.order_detail", order_id=order_id))
-    if order.get("payment_provider") != "development_mock":
+    payment_method = order.get("payment_method") or ("test" if order.get("payment_provider") == "development_mock" else "")
+    if payment_method not in {"test", "cash_on_delivery"}:
         flash("A payment provider is required to refund this order.", "error")
         return redirect(url_for("customer.order_detail", order_id=order_id))
     cancel_mock_order(order, str(current_user.id))
-    flash("Order cancelled. The development payment was marked as a simulated refund; no money moved.", "success")
+    if payment_method == "cash_on_delivery":
+        flash("Order cancelled before acceptance. No cash was due or collected.", "success")
+    else:
+        flash("Order cancelled. The development payment was marked as a simulated refund; no money moved.", "success")
     return redirect(url_for("customer.order_detail", order_id=order_id))
 
 
@@ -1031,6 +1038,9 @@ def refund_request(order_id):
     order = document("orders", order_id) or abort(404)
     if order.get("customer_id") != str(current_user.id) or order.get("status") not in ("delivered", "cancelled"):
         abort(403)
+    if order.get("payment_method") == "cash_on_delivery":
+        flash("Cash on delivery was not collected by the app. Contact support if you need help with this order.", "error")
+        return redirect(url_for("customer.order_detail", order_id=order_id))
     if query("refunds", "order_id", order_id, limit=1):
         flash("A refund request already exists for this order.", "error")
     else:
@@ -1158,7 +1168,7 @@ def checkout():
         if len(address) < 8:
             flash("Enter a complete delivery address.", "error")
             user = document("users", current_user.id) or {}
-            return render_template("checkout.html", entries=entries, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, total=total, addresses=user.get("saved_addresses", []), location=location, address_value=address)
+            return render_template("checkout.html", entries=entries, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, total=total, addresses=user.get("saved_addresses", []), location=location, address_value=address, is_production=production_mode())
         latest = [(menu_item(iid), int(qty)) for iid, qty in session.get("cart", {}).items()]
         if any(not item or not item.get("available") or not item["restaurant"].get("is_open") for item, _ in latest) or len({item["restaurant_id"] for item, _ in latest if item}) != 1:
             flash("A menu item changed. Review your cart and try again.", "error")
@@ -1174,15 +1184,21 @@ def checkout():
         if coupon_error:
             flash(coupon_error, "error")
             user = document("users", current_user.id) or {}
-            return render_template("checkout.html", entries=latest, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, customer_credit=customer_credit, coupon_discount=0, coupon_code=code, total=subtotal+packaging+tax+delivery_fee-customer_credit, addresses=user.get("saved_addresses", []), coupon_error=coupon_error, location=location, address_value=address)
+            return render_template("checkout.html", entries=latest, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, customer_credit=customer_credit, coupon_discount=0, coupon_code=code, total=subtotal+packaging+tax+delivery_fee-customer_credit, addresses=user.get("saved_addresses", []), coupon_error=coupon_error, location=location, address_value=address, is_production=production_mode())
         customer_credit = checkout_credit(current_user.id, delivery_fee)
         delivery_due = delivery_fee - customer_credit
         total = max(0, subtotal + packaging + tax + delivery_due - coupon_discount)
-        if production_mode():
-            flash("Online payments are not configured. No order has been created.", "error")
-            return redirect(url_for("customer.checkout"))
         order_id = uuid4().hex[:12].upper()
-        order = {"public_id":order_id, "customer_id":str(current_user.id), "customer_name":current_user.name, "restaurant_id":str(place["id"]), "restaurant_name":place["name"], "status":"placed", "status_history":[{"status":"placed", "created_at":now_iso()}], "payment_status":"simulated", "payment_provider":"development_mock", "address":address, "delivery_location":location, "delivery_method":request.form.get("delivery_method", "Platform-arranged delivery"), "lines":[{"item_id":item["id"], "item_name":item["name"], "unit_price":item["price"], "quantity":qty} for item,qty in latest], "food_subtotal":subtotal, "tax_amount":tax, "packaging_fee":packaging, "platform_fee":0, "delivery_fee_customer":delivery_due, "delivery_fee_listed":delivery_fee, "customer_credit":customer_credit, "coupon_code":code, "coupon_discount":coupon_discount, "delivery_actual_cost":actual_delivery_cost, "delivery_cost_payer":"platform", "total":total, "created_at":now_iso()}
+        payment_method = request.form.get("payment_method", "test").strip().lower()
+        if payment_method not in {"test", "cash_on_delivery"}:
+            flash("Choose a valid payment method.", "error")
+            return redirect(url_for("customer.checkout"))
+        if production_mode() and payment_method == "test":
+            flash("Test payment checkout is available only outside production. Choose cash on delivery or contact support.", "error")
+            return redirect(url_for("customer.checkout"))
+        payment_status = "simulated" if payment_method == "test" else "cash_due_on_delivery"
+        payment_provider = "development_mock" if payment_method == "test" else "cash_on_delivery"
+        order = {"public_id":order_id, "customer_id":str(current_user.id), "customer_name":current_user.name, "restaurant_id":str(place["id"]), "restaurant_name":place["name"], "status":"placed", "status_history":[{"status":"placed", "created_at":now_iso()}], "payment_method":payment_method, "payment_status":payment_status, "payment_provider":payment_provider, "address":address, "delivery_location":location, "delivery_method":request.form.get("delivery_method", "Platform-arranged delivery"), "lines":[{"item_id":item["id"], "item_name":item["name"], "unit_price":item["price"], "quantity":qty} for item,qty in latest], "food_subtotal":subtotal, "tax_amount":tax, "packaging_fee":packaging, "platform_fee":0, "delivery_fee_customer":delivery_due, "delivery_fee_listed":delivery_fee, "customer_credit":customer_credit, "coupon_code":code, "coupon_discount":coupon_discount, "delivery_actual_cost":actual_delivery_cost, "delivery_cost_payer":"platform", "total":total, "created_at":now_iso()}
         user_doc = document("users", current_user.id) or {}
         if request.form.get("save_address") and address.casefold() not in [entry.get("address", "").casefold() for entry in user_doc.get("saved_addresses", [])]:
             addresses = list(user_doc.get("saved_addresses", []))
@@ -1194,7 +1210,7 @@ def checkout():
         put_many([
             ("orders", order_id, order),
             ("delivery_jobs", job_id, {"order_id":order_id, "partner_id":None, "status":"unassigned", "delivery_cost":actual_delivery_cost, "restaurant_id":str(place["id"]), "pickup_location":place.get("location"), "destination_location":location, "created_at":now_iso()}),
-            ("financial_ledger", order_id, {"order_id":order_id, "customer_charge":total, "food_subtotal":subtotal, "tax_amount":tax, "packaging_fee":packaging, "platform_fee_revenue":0, "delivery_customer_charge":delivery_due, "delivery_credit":customer_credit, "delivery_actual_cost":actual_delivery_cost, "delivery_subsidy":max(0, actual_delivery_cost-delivery_due), "status":"simulation_only", "provider":"development_mock", "created_at":now_iso()}),
+            ("financial_ledger", order_id, {"order_id":order_id, "customer_charge":total, "food_subtotal":subtotal, "tax_amount":tax, "packaging_fee":packaging, "platform_fee_revenue":0, "delivery_customer_charge":delivery_due, "delivery_credit":customer_credit, "delivery_actual_cost":actual_delivery_cost, "delivery_subsidy":max(0, actual_delivery_cost-delivery_due), "status":"simulation_only" if payment_method == "test" else "cash_due_on_delivery", "provider":payment_provider, "created_at":now_iso()}),
         ])
         if customer_credit:
             notify(current_user.id, "membership", "Delivery benefit used", f"₹{customer_credit/100:.2f} of your delivery credit was applied.", url_for("customer.membership"))
@@ -1208,10 +1224,10 @@ def checkout():
                     put("coupons", coupon["id"], {**{key:value for key,value in coupon.items() if key != "id"}, "used_by":used_by})
         notify(place.get("owner_id"), "order", "New order", f"Order #{order_id} is waiting for your review.", url_for("restaurant.restaurant_dashboard"))
         session["cart"] = {}
-        flash("Development payment simulated. No real payment was taken.", "success")
+        flash("Test order placed. No real payment was taken.", "success") if payment_method == "test" else flash("Order placed. Pay the delivery partner in cash when it arrives.", "success")
         return redirect(url_for("customer.order_detail", order_id=order_id))
     user = document("users", current_user.id) or {}
-    return render_template("checkout.html", entries=entries, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, customer_credit=customer_credit, coupon_discount=coupon_discount, coupon_code=code, total=total, addresses=user.get("saved_addresses", []), coupon_error=coupon_error)
+    return render_template("checkout.html", entries=entries, subtotal=subtotal, tax=tax, packaging=packaging, delivery=delivery_fee, customer_credit=customer_credit, coupon_discount=coupon_discount, coupon_code=code, total=total, addresses=user.get("saved_addresses", []), coupon_error=coupon_error, is_production=production_mode())
 
 
 @customer.get("/orders")

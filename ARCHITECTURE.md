@@ -58,7 +58,7 @@ Primary collections include users, restaurants, subscription plans and subscript
 4. Customers can view order status and, where enabled, delivery location. Location sharing is opt-in and browser GPS requires permission.
 5. Admin routes handle restaurant and delivery applications, catalogue administration, refunds, inbox, audit, and operational views.
 
-Development mock payments and membership/refund simulations are explicitly not production payment processing. Production checkout requires a real provider integration with server-side verification, idempotency, webhooks, and reconciliation.
+Development test payments are simulation-only. Checkout also supports cash on delivery, recorded as payment due to the delivery partner; the app does not confirm cash collection. Production checkout permits cash on delivery and disables test payments. Real online payment requires a provider integration with server-side verification, idempotency, webhooks, and reconciliation.
 
 ## Genie and external services
 
